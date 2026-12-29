@@ -13,9 +13,10 @@ from shapely.geometry import box
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import get_current_user
 from app.core.config import get_settings
 from app.db import get_session
-from app.models import IngestionJob, OptimizationJob, RoadGraph
+from app.models import IngestionJob, OptimizationJob, RoadGraph, User
 from app.schemas import (
     EnsureGraphRequest, EnsureGraphResponse, JobResponse, OptimizationJobResponse,
     OptimizationRequest, RegionResolveRequest, RegionResolveResponse,
@@ -71,7 +72,10 @@ async def readiness(request: Request, session: AsyncSession = Depends(get_sessio
 
 
 @router.post("/regions/resolve", response_model=RegionResolveResponse, tags=["regions"])
-async def resolve_region(payload: RegionResolveRequest):
+async def resolve_region(
+    payload: RegionResolveRequest,
+    current_user: User = Depends(get_current_user),
+):
     try:
         selection = await run_in_threadpool(_resolve, payload)
     except (ValueError, RuntimeError) as exc:
@@ -87,6 +91,7 @@ async def ensure_graph(
     payload: EnsureGraphRequest,
     request: Request,
     session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
 ):
     try:
         selection = await run_in_threadpool(_resolve, payload)
@@ -117,7 +122,10 @@ async def ensure_graph(
         return EnsureGraphResponse(status="ready", graph_id=existing_graph.id, reused=True)
 
     job = await session.scalar(
-        select(IngestionJob).where(IngestionJob.request_hash == request_hash)
+        select(IngestionJob).where(
+            IngestionJob.request_hash == request_hash,
+            IngestionJob.user_id == current_user.id,
+        )
     )
     if job and job.status in {"queued", "processing"}:
         return EnsureGraphResponse(status=job.status, job_id=job.id)
@@ -127,7 +135,11 @@ async def ensure_graph(
         job.error_message = None
         job.request_payload = selection_data
     else:
-        job = IngestionJob(request_hash=request_hash, request_payload=selection_data)
+        job = IngestionJob(
+            user_id=current_user.id,
+            request_hash=request_hash,
+            request_payload=selection_data,
+        )
         session.add(job)
     await session.commit()
 
@@ -145,8 +157,17 @@ async def ensure_graph(
 
 
 @router.get("/jobs/{job_id}", response_model=JobResponse, tags=["jobs"])
-async def get_ingestion_job(job_id: uuid.UUID, session: AsyncSession = Depends(get_session)):
-    job = await session.get(IngestionJob, job_id)
+async def get_ingestion_job(
+    job_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    job = await session.scalar(
+        select(IngestionJob).where(
+            IngestionJob.id == job_id,
+            IngestionJob.user_id == current_user.id,
+        )
+    )
     if not job:
         raise HTTPException(status_code=404, detail="Ingestion job not found.")
     return JobResponse(id=job.id, status=job.status, progress=job.progress,
@@ -158,6 +179,7 @@ async def create_optimization(
     payload: OptimizationRequest,
     request: Request,
     session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
 ):
     graph = await session.get(RoadGraph, payload.graph_id)
     if not graph or graph.status != "ready":
@@ -166,6 +188,7 @@ async def create_optimization(
         raise HTTPException(status_code=413, detail="Customer count exceeds the configured limit.")
 
     job = OptimizationJob(
+        user_id=current_user.id,
         graph_id=graph.id,
         request_payload=payload.model_dump(mode="json"),
     )
@@ -185,8 +208,17 @@ async def create_optimization(
 
 
 @router.get("/optimizations/{job_id}", response_model=OptimizationJobResponse, tags=["optimizations"])
-async def get_optimization(job_id: uuid.UUID, session: AsyncSession = Depends(get_session)):
-    job = await session.get(OptimizationJob, job_id)
+async def get_optimization(
+    job_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    job = await session.scalar(
+        select(OptimizationJob).where(
+            OptimizationJob.id == job_id,
+            OptimizationJob.user_id == current_user.id,
+        )
+    )
     if not job:
         raise HTTPException(status_code=404, detail="Optimization job not found.")
     return OptimizationJobResponse(
