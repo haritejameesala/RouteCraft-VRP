@@ -9,6 +9,7 @@ import {
   CircleAlert,
   Clock3,
   Database,
+  DollarSign,
   MapPin,
   Plus,
   Route,
@@ -404,16 +405,17 @@ export default function HomePage() {
                   <button className="btn-secondary text-xs" onClick={downloadCsv} disabled={exportBusy}>{exportBusy ? "Preparing CSV…" : "Export CSV"}</button>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
                 <Metric icon={<Route size={15} />} label="Routes" value={String(result.route_count)} />
                 <Metric icon={<Truck size={15} />} label="Customers served" value={String(result.served_customers) + "/" + String(customers.length)} />
                 <Metric icon={<MapPin size={15} />} label="Road distance" value={format(result.total_distance_km) + " km"} />
                 <Metric icon={<Clock3 size={15} />} label="Estimated time" value={format(result.total_estimated_minutes) + " min"} />
+                <Metric icon={<DollarSign size={15} />} label="Estimated cost" value={format(result.total_estimated_cost, 2)} />
               </div>
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full min-w-[620px] text-left text-xs">
-                  <thead className="border-b border-[#e6eae5] text-[10px] font-bold uppercase tracking-[0.08em] text-[#849087]"><tr><th className="py-2">Route</th><th>Depot</th><th>Stops</th><th>Load</th><th>Fleet</th><th>Distance</th><th>Time</th></tr></thead>
-                  <tbody>{result.routes.map((route, index) => <tr key={String(route.depot_id) + "-" + String(index)} className="border-b border-[#f0f2ef] text-[#435448]"><td className="py-3 font-semibold">R{index + 1}</td><td>{depotName(route.depot_id)}</td><td>{route.stop_ids.map(customerName).join(", ")}</td><td>{route.load}/{capacity}</td><td>{routeTier(route.fleet_tier)}</td><td>{format(route.distance_km) + " km"}</td><td>{format(route.travel_minutes) + " min"}</td></tr>)}</tbody>
+                  <thead className="border-b border-[#e6eae5] text-[10px] font-bold uppercase tracking-[0.08em] text-[#849087]"><tr><th className="py-2">Route</th><th>Depot</th><th>Stops</th><th>Load</th><th>Fleet</th><th>Distance</th><th>Time</th><th>Cost</th></tr></thead>
+                  <tbody>{result.routes.map((route, index) => <tr key={String(route.depot_id) + "-" + String(index)} className="border-b border-[#f0f2ef] text-[#435448]"><td className="py-3 font-semibold">R{index + 1}</td><td>{depotName(route.depot_id)}</td><td>{route.stop_ids.map(customerName).join(", ")}</td><td>{route.load}/{capacity}</td><td>{routeTier(route.fleet_tier)}</td><td>{format(route.distance_km) + " km"}</td><td>{format(route.travel_minutes) + " min"}</td><td>{format(route.estimated_cost, 2)}</td></tr>)}</tbody>
                 </table>
               </div>
               <p className="mt-3 text-[11px] text-[#89948b]">Travel times and operating costs are estimates derived from OSM road tags and RouteCraft’s default cost model. They are not live traffic or actual operating costs.</p>
