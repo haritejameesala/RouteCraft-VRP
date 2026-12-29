@@ -13,7 +13,6 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
-#include <limits>
 
 namespace {
 
@@ -71,11 +70,6 @@ Leg RouteOptimizer::leg(const std::shared_ptr<Node>& from,
     result.score = objectiveScore(result.km, result.minutes, result.cost);
     legCache[key] = result;
     return result;
-}
-
-// Lets callers find the same nearest graph vertex used by road routing.
-std::shared_ptr<RoadNode> RouteOptimizer::nearestRoadNode(double x, double y) {
-    return RoadNetworkAlgorithms::nearestNode(roadNodes, x, y);
 }
 
 // Checks every graph vertex and returns the one with the smallest map distance.
