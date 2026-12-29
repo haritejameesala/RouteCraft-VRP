@@ -148,6 +148,9 @@ async def optimize_route_job(ctx: dict, job_id: str, graph_id: str, payload: dic
                     + [coordinates_by_id[customer_id] for customer_id in route["stop_ids"]]
                     + [depot_coordinate]
                 )
+                route["geometry_segments_fallback"] = [
+                    True for _ in range(len(route["geometry"]) - 1)
+                ]
         result = {
             "routes": routes,
             "route_count": len(routes),
