@@ -32,6 +32,7 @@ void RouteOptimizer::setWeights(double distance, double time, double cost) {
 // Discards measurements computed with earlier routing inputs or weights.
 void RouteOptimizer::clearCache() {
     legCache.clear();
+    roadGridDirty = true;
 }
 
 // Switches between graph routing and straight-line fallback measurements.
