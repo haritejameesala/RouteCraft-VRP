@@ -9,6 +9,8 @@
 
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 class RouteOptimizer {
 public:
@@ -90,8 +92,28 @@ private:
                        double addedScore);
     };
 
+    struct GridCell {
+        long long x;
+        long long y;
+        bool operator==(const GridCell& other) const noexcept {
+            return x == other.x && y == other.y;
+        }
+    };
+
+    struct GridCellHash {
+        std::size_t operator()(const GridCell& cell) const noexcept;
+    };
+
     // These are non-owning references to graph data supplied by the application.
     dsa::HashMap<long long, std::shared_ptr<RoadNode>>& roadNodes;
+    // A metre-based spatial grid avoids scanning every road vertex for each stop.
+    std::unordered_map<GridCell, std::vector<std::shared_ptr<RoadNode>>, GridCellHash> roadGrid;
+    double roadGridCellSize = 1000.0;
+    bool roadGridDirty = true;
+    long long gridMinX = 0;
+    long long gridMaxX = 0;
+    long long gridMinY = 0;
+    long long gridMaxY = 0;
     // Stores reusable leg measurements and the settings used to score them.
     dsa::HashMap<std::string, Leg> legCache;
     double weightDistance = 0.40;
@@ -101,6 +123,8 @@ private:
     int vehicleCount = 0;
     int capacity = 0;
 
+    // Rebuilds the spatial index after the road graph changes.
+    void rebuildRoadGrid();
     // Returns the active objective score for a direct or road-network leg.
     double distance(const std::shared_ptr<Node>& first,
                     const std::shared_ptr<Node>& second);
