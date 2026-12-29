@@ -113,17 +113,25 @@ async def optimize_route_job(ctx: dict, job_id: str, graph_id: str, payload: dic
                 customers = []
                 for item in payload["customers"]:
                     x, y = project_lon_lat(item["longitude"], item["latitude"])
-                    customers.append({"id": item["id"], "name": item["name"], "x": x, "y": y, "demand": item["demand"]})
+                    customers.append({
+                        "id": item["id"], "name": item["name"],
+                        "x": x, "y": y, "demand": item["demand"],
+                    })
                 depots = []
                 for item in payload["depots"]:
                     x, y = project_lon_lat(item["longitude"], item["latitude"])
-                    depots.append({"id": item["id"], "name": item["name"], "x": x, "y": y})
-                fleet = payload["fleet"]
-                return native.optimize(
-                    customers, depots,
-                    dedicated_vehicles=fleet["dedicated_vehicles"],
-                    max_adhoc_vehicles=fleet["max_adhoc_vehicles"],
-                    vehicle_capacity=fleet["vehicle_capacity"],
+                    depots.append({
+                        "id": item["id"], "name": item["name"],
+                        "x": x, "y": y,
+                        "dedicated_vehicles": item["dedicated_vehicles"],
+                        "max_adhoc_vehicles": item["max_adhoc_vehicles"],
+                    })
+                from app.services.multi_depot_planner import MultiDepotPlanner
+                planner = MultiDepotPlanner(native)
+                return planner.optimize(
+                    customers,
+                    depots,
+                    capacity=payload["fleet"]["vehicle_capacity"],
                     use_savings=payload["algorithm"] == "savings",
                 )
 
