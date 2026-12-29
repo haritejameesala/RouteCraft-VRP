@@ -63,3 +63,31 @@ def test_native_engine_rejects_customer_without_depot():
                 max_adhoc_vehicles=0,
                 vehicle_capacity=5,
             )
+
+
+def test_native_engine_preserves_disconnected_components_and_marks_fallback():
+    nodes = [
+        {"id": 101, "latitude": 13.0, "longitude": 80.0, "projected_x": 0.0, "projected_y": 0.0},
+        {"id": 102, "latitude": 13.001, "longitude": 80.001, "projected_x": 1.0, "projected_y": 0.0},
+        {"id": 201, "latitude": 13.1, "longitude": 80.1, "projected_x": 100.0, "projected_y": 0.0},
+        {"id": 202, "latitude": 13.101, "longitude": 80.101, "projected_x": 101.0, "projected_y": 0.0},
+    ]
+    edges = [
+        {"from_index": 0, "to_index": 1, "distance_km": 1.0, "travel_minutes": 2.0, "estimated_cost": 1.0},
+        {"from_index": 1, "to_index": 0, "distance_km": 1.0, "travel_minutes": 2.0, "estimated_cost": 1.0},
+        {"from_index": 2, "to_index": 3, "distance_km": 1.0, "travel_minutes": 2.0, "estimated_cost": 1.0},
+        {"from_index": 3, "to_index": 2, "distance_km": 1.0, "travel_minutes": 2.0, "estimated_cost": 1.0},
+    ]
+    with NativeEngine() as engine:
+        engine.load_graph(nodes, edges)
+        routes = engine.optimize(
+            customers=[{"id": 1, "x": 100.0, "y": 0.0, "demand": 2}],
+            depots=[{"id": 10, "x": 0.0, "y": 0.0}],
+            dedicated_vehicles=1,
+            max_adhoc_vehicles=0,
+            vehicle_capacity=5,
+        )
+
+    assert len(routes) == 1
+    assert routes[0]["geometry_segments_fallback"]
+    assert all(routes[0]["geometry_segments_fallback"])
