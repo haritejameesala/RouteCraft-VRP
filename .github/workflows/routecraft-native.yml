@@ -79,3 +79,5 @@ jobs:
       - name: Build frontend
         working-directory: web/frontend
         run: npm run build
+      - name: Build backend and native Docker image
+        run: docker build -f web/backend/Dockerfile -t routecraft-backend:ci .
