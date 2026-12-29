@@ -197,6 +197,35 @@ class NativeEngine:
         )
         _check(status, error)
 
+    def load_graph_artifact(self, artifact_path: str | Path) -> None:
+        """Load a graph artifact produced by routecraft-ingestion."""
+        import numpy as np
+
+        with np.load(artifact_path, allow_pickle=False) as archive:
+            node_array = archive["nodes"]
+            edge_array = archive["edges"]
+            nodes = [
+                {
+                    "id": int(row["id"]),
+                    "latitude": float(row["lat"]),
+                    "longitude": float(row["lon"]),
+                    "projected_x": float(row["x"]),
+                    "projected_y": float(row["y"]),
+                }
+                for row in node_array
+            ]
+            edges = [
+                {
+                    "from_index": int(row["from"]),
+                    "to_index": int(row["to"]),
+                    "distance_km": float(row["km"]),
+                    "travel_minutes": float(row["minutes"]),
+                    "estimated_cost": float(row["cost"]),
+                }
+                for row in edge_array
+            ]
+        self.load_graph(nodes, edges)
+
     def optimize(
         self,
         customers: Sequence[dict],
