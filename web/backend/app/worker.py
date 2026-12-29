@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import shutil
 import tempfile
 import uuid
@@ -112,14 +113,24 @@ async def optimize_route_job(ctx: dict, job_id: str, graph_id: str, payload: dic
         job.status = "processing"
         job.progress = 10
         artifact_path = graph.artifact_path
+        artifact_sha256 = graph.artifact_sha256
+        graph_schema_version = graph.graph_schema_version
         await session.commit()
 
     try:
         def run_native() -> list[dict]:
+            if graph_schema_version != 1:
+                raise ValueError("The selected road graph schema version is not supported.")
             with tempfile.TemporaryDirectory(prefix="routecraft-graph-") as temp_dir:
                 local_graph = ArtifactStorage(settings).materialize(
                     artifact_path, Path(temp_dir) / "graph.npz"
                 )
+                digest = hashlib.sha256()
+                with local_graph.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                if digest.hexdigest() != artifact_sha256:
+                    raise ValueError("Road graph artifact checksum verification failed.")
                 with NativeEngine() as native:
                     native.load_graph_artifact(str(local_graph))
                     weights = payload["weights"]
