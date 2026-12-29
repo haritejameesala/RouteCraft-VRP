@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes as ct
 import os
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Sequence
 
 
 class NativeEngineError(RuntimeError):
@@ -65,7 +65,7 @@ class _OptimizationOutput(ct.Structure):
 
 
 def _default_library_candidates() -> list[Path]:
-    root = Path(__file__).resolve().parents[4]
+    root = Path(__file__).resolve().parents[3]
     names = ("routecraft.dll", "libroutecraft.so", "libroutecraft.dylib")
     candidates: list[Path] = []
     for name in names:
