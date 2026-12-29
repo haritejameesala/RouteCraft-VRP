@@ -51,6 +51,8 @@ typedef struct rc_route_output {
     int* stop_ids;
     size_t geometry_point_count;
     double* geometry_lat_lon;
+    size_t geometry_segment_count;
+    unsigned char* geometry_segment_fallback;
     int load;
     double distance_km;
     double travel_minutes;
