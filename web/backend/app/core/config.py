@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     graph_refresh_days: int = 7
     max_ingestion_download_bytes: int = 8 * 1024**3
     ingestion_timeout_seconds: int = 1800
+    optimization_timeout_seconds: int = 600
+    ingestion_queue_name: str = "routecraft:ingestion"
+    optimization_queue_name: str = "routecraft:optimization"
     native_library_path: str | None = None
     max_customers_per_optimization: int = 5000
     cors_origins: list[str] = ["http://localhost:3000"]
