@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,8 +20,17 @@ class Settings(BaseSettings):
     native_library_path: str | None = None
     max_customers_per_optimization: int = 5000
     cors_origins: list[str] = ["http://localhost:3000"]
-    jwt_secret_key: str = "development-only-change-this-secret-before-deploying"
-    access_token_minutes: int = 60
+    jwt_secret_key: str = Field(
+        default="development-only-change-this-secret-before-deploying",
+        min_length=32,
+    )
+    access_token_minutes: int = Field(default=60, ge=5, le=1440)
+
+    @model_validator(mode="after")
+    def require_production_secret(self):
+        if self.environment.lower() == "production" and self.jwt_secret_key.startswith("development-only"):
+            raise ValueError("JWT_SECRET_KEY must be replaced before production deployment.")
+        return self
 
 
 @lru_cache(maxsize=1)
