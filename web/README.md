@@ -37,7 +37,9 @@ ctypes adapter.
 The frontend sends depot/customer coordinates. The backend resolves the
 smallest suitable Geofabrik regional PBF extracts, queues download and clipping,
 builds a directed weighted road graph and stores a versioned artifact. A ready
-graph is reused for subsequent requests whose area is covered by that artifact.
+graph is reused for subsequent requests whose area is covered by that artifact
+and whose age is within the configured graph-refresh window (seven days by
+default).
 
 Map tiles are a separate visual layer. The routing engine uses the imported
 graph and C++ Dijkstra paths. Disconnected legs are explicitly marked and shown
