@@ -32,9 +32,15 @@ as road graph projected_x and projected_y. They are not raw longitude and
 latitude. Geographic projection and nearest-road snapping belong in the
 ingestion / graph-loading layer.
 
-## Compatibility note
+## Directed graph connectivity
 
-The first ABI version intentionally retains the desktop application's current
-largest-strongly-connected-component filtering so migration parity can be
-measured. This behavior needs a separate correctness review before production
-road-network coverage is considered complete.
+The web ABI preserves all valid directed road components. It does not prune
+the graph to its largest strongly connected component: real OSM road networks
+contain one-way links, cul-de-sacs and disconnected service areas that can
+still be useful for some origin/destination pairs. The existing Kosaraju SCC
+implementation remains available in the C++ DSA library and its tests.
+
+When Dijkstra cannot connect two snapped road vertices, the native engine
+returns its existing geographic fallback. The ABI marks those geometry
+segments explicitly so the frontend can render them as dashed fallback links
+instead of presenting them as verified road paths.
