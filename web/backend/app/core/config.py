@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     ingestion_timeout_seconds: int = 1800
     native_library_path: str | None = None
     max_customers_per_optimization: int = 5000
+    cors_origins: list[str] = ["http://localhost:3000"]
 
 
 @lru_cache(maxsize=1)
