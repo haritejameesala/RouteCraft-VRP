@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     app_name: str = "RouteCraft API"
     environment: str = "development"
     database_url: str = "postgresql+asyncpg://routecraft:routecraft@localhost:5432/routecraft"
+    database_pool_size: int = Field(default=3, ge=1, le=20)
+    database_max_overflow: int = Field(default=0, ge=0, le=10)
+    database_pool_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    database_pool_recycle_seconds: int = Field(default=1800, ge=60, le=86400)
+    database_statement_cache_size: int = Field(default=100, ge=0, le=1000)
     redis_url: str = "redis://localhost:6379/0"
     graph_storage_dir: Path = Path("/data/graphs")
     geofabrik_index_url: str = "https://download.geofabrik.de/index-v1.json"
@@ -21,6 +26,8 @@ class Settings(BaseSettings):
     optimization_timeout_seconds: int = 600
     ingestion_queue_name: str = "routecraft:ingestion"
     optimization_queue_name: str = "routecraft:optimization"
+    ingestion_worker_max_jobs: int = Field(default=1, ge=1, le=2)
+    optimization_worker_max_jobs: int = Field(default=1, ge=1, le=4)
     native_library_path: str | None = None
     max_customers_per_optimization: int = 5000
     cors_origins: list[str] = ["http://localhost:3000"]

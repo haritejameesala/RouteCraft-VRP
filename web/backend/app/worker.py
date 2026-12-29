@@ -232,7 +232,7 @@ class IngestionWorkerSettings:
     functions = [ingest_region_job]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     queue_name = settings.ingestion_queue_name
-    max_jobs = 1
+    max_jobs = settings.ingestion_worker_max_jobs
     job_timeout = settings.ingestion_timeout_seconds + 300
     keep_result = 3600
     on_shutdown = shutdown_worker
@@ -242,7 +242,7 @@ class OptimizationWorkerSettings:
     functions = [optimize_route_job]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     queue_name = settings.optimization_queue_name
-    max_jobs = 2
+    max_jobs = settings.optimization_worker_max_jobs
     job_timeout = settings.optimization_timeout_seconds
     keep_result = 3600
     on_shutdown = shutdown_worker

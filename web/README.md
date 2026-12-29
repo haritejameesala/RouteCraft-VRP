@@ -14,47 +14,38 @@ ctypes adapter.
 
 ## Local startup
 
-1. Start PostGIS, Redis, the API, ingestion worker and optimization worker:
+    docker compose -f web/backend/docker-compose.yml up --build
+    docker compose -f web/backend/docker-compose.yml exec api alembic upgrade head
 
-       docker compose -f web/backend/docker-compose.yml up --build
+Then start the frontend:
 
-2. Apply database migrations:
+    cd web/frontend
+    cp .env.example .env.local
+    npm install
+    npm run dev
 
-       docker compose -f web/backend/docker-compose.yml exec api alembic upgrade head
+Open http://localhost:3000, create an account, place a depot and customers,
+configure the fleet and optimize.
 
-3. Start the frontend in another terminal:
+## Production topology
 
-       cd web/frontend
-       cp .env.example .env.local
-       npm install
-       npm run dev
+Use Neon PostgreSQL with PostGIS for relational data and graph metadata, a
+managed Redis instance for ARQ queues, and S3-compatible object storage for
+immutable graph artifacts. Run FastAPI, the PBF ingestion worker and the C++
+optimization worker as independent services. Keep database pools small and
+worker concurrency at one until memory profiling supports higher throughput.
 
-4. Open http://localhost:3000, create an account, place a depot and customers,
-   configure the fleet and optimize.
+See backend/README.md for the Neon connection-string format, migration steps,
+worker memory starting points and production checklist.
 
 ## Automatic road data
 
-The frontend sends depot/customer coordinates. The backend resolves the
-smallest suitable Geofabrik regional PBF extracts, queues download and clipping,
-builds a directed weighted road graph and stores a versioned artifact. A ready
-graph is reused for subsequent requests whose area is covered by that artifact
-and whose age is within the configured graph-refresh window (seven days by
-default).
+The frontend sends depot/customer coordinates. The backend resolves suitable
+Geofabrik regional PBF extracts, queues download and clipping, builds a directed
+weighted road graph and stores a versioned artifact. A ready graph is reused
+for subsequent requests whose area is covered by that artifact and whose age
+is within the configured graph-refresh window.
 
 Map tiles are a separate visual layer. The routing engine uses the imported
 graph and C++ Dijkstra paths. Disconnected legs are explicitly marked and shown
 as dashed fallback links.
-
-## Production requirements before public launch
-
-- Configure a strong JWT_SECRET_KEY and explicit CORS_ORIGINS.
-- Configure S3-compatible object storage for graph artifacts when API and worker
-  run on different hosts.
-- Configure a production map-tile provider with suitable usage rights.
-- Add authentication rate limits, email verification and password recovery.
-- Add turn restrictions, conditional access and vehicle profiles to the OSM
-  ingestion model before promising commercial-vehicle compliance.
-- Profile regional PBF memory/CPU usage and tune worker resources.
-- Run database migrations as a release step and monitor worker failures.
-- The current ETA and cost model is estimated from OSM tags; it is not live
-  traffic, actual fuel pricing or an exact VRP optimum.
