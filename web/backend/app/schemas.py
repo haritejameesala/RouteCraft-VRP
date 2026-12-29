@@ -45,9 +45,18 @@ class LocationInput(BaseModel):
     demand: int = Field(default=0, ge=0)
 
 
+class DepotInput(LocationInput):
+    dedicated_vehicles: int = Field(default=2, ge=0, le=10000)
+    max_adhoc_vehicles: int = Field(default=1, ge=0, le=10000)
+
+    @model_validator(mode="after")
+    def depot_has_no_demand(self):
+        if self.demand != 0:
+            raise ValueError("Depot demand must be zero.")
+        return self
+
+
 class FleetInput(BaseModel):
-    dedicated_vehicles: int = Field(ge=0, le=10000)
-    max_adhoc_vehicles: int = Field(default=0, ge=0, le=10000)
     vehicle_capacity: int = Field(gt=0, le=1000000)
 
 
@@ -66,7 +75,7 @@ class WeightsInput(BaseModel):
 class OptimizationRequest(BaseModel):
     graph_id: uuid.UUID
     customers: list[LocationInput] = Field(max_length=5000)
-    depots: list[LocationInput] = Field(min_length=1, max_length=100)
+    depots: list[DepotInput] = Field(min_length=1, max_length=100)
     fleet: FleetInput
     weights: WeightsInput = Field(default_factory=WeightsInput)
     algorithm: str = Field(default="savings", pattern="^(savings|nearest_neighbor)$")
@@ -83,8 +92,6 @@ class OptimizationRequest(BaseModel):
             raise ValueError("Depot and customer IDs must not overlap.")
         if any(item.demand > self.fleet.vehicle_capacity for item in self.customers):
             raise ValueError("A customer demand exceeds vehicle capacity.")
-        if any(item.demand != 0 for item in self.depots):
-            raise ValueError("Depot demand must be zero.")
         return self
 
 
