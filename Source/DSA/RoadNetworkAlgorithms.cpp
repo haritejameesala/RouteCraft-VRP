@@ -9,7 +9,10 @@
 
 #include "RouteOptimizer.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <limits>
 
 namespace {
@@ -307,6 +310,104 @@ double RoadNetworkAlgorithms::geoKm(double lat1, double lon1, double lat2,
         std::cos(lat1 * pi / 180.0) * std::cos(lat2 * pi / 180.0) *
             std::sin(deltaLongitude / 2) * std::sin(deltaLongitude / 2);
     return 2 * earthRadiusKm * std::asin(std::sqrt(a));
+}
+
+// Combines two signed grid coordinates into a stable hash value.
+std::size_t RouteOptimizer::GridCellHash::operator()(
+    const GridCell& cell) const noexcept {
+    const std::size_t first = std::hash<long long>{}(cell.x);
+    const std::size_t second = std::hash<long long>{}(cell.y);
+    return first ^ (second + 0x9e3779b97f4a7c15ULL + (first << 6) + (first >> 2));
+}
+
+// Builds a 1 km spatial grid once per road-graph update.
+void RouteOptimizer::rebuildRoadGrid() {
+    roadGrid.clear();
+    bool first = true;
+    for (const auto& entry : roadNodes) {
+        const auto& node = entry.second;
+        const long long cellX = static_cast<long long>(
+            std::floor(node->x / roadGridCellSize));
+        const long long cellY = static_cast<long long>(
+            std::floor(node->y / roadGridCellSize));
+        roadGrid[GridCell{cellX, cellY}].push_back(node);
+        if (first) {
+            gridMinX = gridMaxX = cellX;
+            gridMinY = gridMaxY = cellY;
+            first = false;
+        } else {
+            gridMinX = std::min(gridMinX, cellX);
+            gridMaxX = std::max(gridMaxX, cellX);
+            gridMinY = std::min(gridMinY, cellY);
+            gridMaxY = std::max(gridMaxY, cellY);
+        }
+    }
+    roadGridDirty = false;
+}
+
+// Searches nearby grid cells and stops once unvisited cells cannot beat the
+// best candidate. The final result is still the exact nearest vertex.
+std::shared_ptr<RoadNode> RouteOptimizer::nearestRoadNode(double x, double y) {
+    if (roadNodes.empty()) {
+        return nullptr;
+    }
+    if (roadGridDirty) {
+        rebuildRoadGrid();
+    }
+    if (roadGrid.empty()) {
+        return nullptr;
+    }
+
+    const long long rawCellX = static_cast<long long>(std::floor(x / roadGridCellSize));
+    const long long rawCellY = static_cast<long long>(std::floor(y / roadGridCellSize));
+    const bool queryInsideGrid =
+        rawCellX >= gridMinX && rawCellX <= gridMaxX &&
+        rawCellY >= gridMinY && rawCellY <= gridMaxY;
+    const long long centerX = std::clamp(rawCellX, gridMinX, gridMaxX);
+    const long long centerY = std::clamp(rawCellY, gridMinY, gridMaxY);
+    const long long maxRadius = std::max({
+        std::llabs(centerX - gridMinX), std::llabs(centerX - gridMaxX),
+        std::llabs(centerY - gridMinY), std::llabs(centerY - gridMaxY)
+    });
+
+    double bestDistanceSquared = std::numeric_limits<double>::infinity();
+    std::shared_ptr<RoadNode> best;
+    for (long long radius = 0; radius <= maxRadius; ++radius) {
+        for (long long dx = -radius; dx <= radius; ++dx) {
+            for (long long dy = -radius; dy <= radius; ++dy) {
+                if (std::max(std::llabs(dx), std::llabs(dy)) != radius) {
+                    continue;
+                }
+                const auto cell = roadGrid.find(GridCell{centerX + dx, centerY + dy});
+                if (cell == roadGrid.end()) {
+                    continue;
+                }
+                for (const auto& node : cell->second) {
+                    const double deltaX = node->x - x;
+                    const double deltaY = node->y - y;
+                    const double distanceSquared = deltaX * deltaX + deltaY * deltaY;
+                    if (distanceSquared < bestDistanceSquared) {
+                        bestDistanceSquared = distanceSquared;
+                        best = node;
+                    }
+                }
+            }
+        }
+
+        if (best && queryInsideGrid) {
+            const double minX = (centerX - radius) * roadGridCellSize;
+            const double maxX = (centerX + radius + 1) * roadGridCellSize;
+            const double minY = (centerY - radius) * roadGridCellSize;
+            const double maxY = (centerY + radius + 1) * roadGridCellSize;
+            const double lowerBound = std::min({
+                x - minX, maxX - x, y - minY, maxY - y
+            });
+            if (lowerBound >= 0 && bestDistanceSquared <= lowerBound * lowerBound) {
+                break;
+            }
+        }
+    }
+    return best;
 }
 
 // Keeps the older optimizer entry point while sharing the graph implementation.
