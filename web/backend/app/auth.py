@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import OAuth2PasswordBearer
 from pwdlib import PasswordHash
 from sqlalchemy import select
@@ -55,7 +56,8 @@ async def get_current_user(
 @router.post("/register", response_model=AuthResponse, status_code=201)
 async def register(payload: AuthRegisterRequest, session: AsyncSession = Depends(get_session)):
     email = payload.email.strip().lower()
-    user = User(email=email, password_hash=password_hash.hash(payload.password))
+    encoded_password = await run_in_threadpool(password_hash.hash, payload.password)
+    user = User(email=email, password_hash=encoded_password)
     session.add(user)
     try:
         await session.commit()
@@ -73,7 +75,12 @@ async def register(payload: AuthRegisterRequest, session: AsyncSession = Depends
 async def login(payload: AuthLoginRequest, session: AsyncSession = Depends(get_session)):
     email = payload.email.strip().lower()
     user = await session.scalar(select(User).where(User.email == email))
-    if user is None or not password_hash.verify(payload.password, user.password_hash):
+    if user is None:
+        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+    valid_password = await run_in_threadpool(
+        password_hash.verify, payload.password, user.password_hash
+    )
+    if not valid_password:
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
     return AuthResponse(
         access_token=_issue_token(user),
