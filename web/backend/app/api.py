@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from dataclasses import asdict
 
@@ -112,6 +113,10 @@ async def ensure_graph(
         select(RoadGraph)
         .where(RoadGraph.status == "ready")
         .where(RoadGraph.region_ids == region_ids)
+        .where(
+            RoadGraph.created_at >= datetime.now(timezone.utc)
+            - timedelta(days=settings.graph_refresh_days)
+        )
         .where(func.ST_Covers(RoadGraph.coverage, func.ST_MakeEnvelope(
             bbox["min_lon"], bbox["min_lat"], bbox["max_lon"], bbox["max_lat"], 4326
         )))
