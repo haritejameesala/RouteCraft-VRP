@@ -51,6 +51,8 @@ class _RouteOutput(ct.Structure):
         ("stop_ids", ct.POINTER(ct.c_int)),
         ("geometry_point_count", ct.c_size_t),
         ("geometry_lat_lon", ct.POINTER(ct.c_double)),
+        ("geometry_segment_count", ct.c_size_t),
+        ("geometry_segment_fallback", ct.POINTER(ct.c_ubyte)),
         ("load", ct.c_int),
         ("distance_km", ct.c_double),
         ("travel_minutes", ct.c_double),
@@ -289,6 +291,10 @@ class NativeEngine:
                         "geometry": [
                             [route.geometry_lat_lon[i * 2], route.geometry_lat_lon[i * 2 + 1]]
                             for i in range(route.geometry_point_count)
+                        ],
+                        "geometry_segments_fallback": [
+                            bool(route.geometry_segment_fallback[i])
+                            for i in range(route.geometry_segment_count)
                         ],
                         "load": route.load,
                         "distance_km": route.distance_km,
