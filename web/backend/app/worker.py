@@ -41,6 +41,11 @@ async def ingest_region_job(ctx: dict, job_id: str, payload: dict) -> None:
         job.progress = 5
         await session.commit()
 
+    work_dir: Path | None = None
+    artifact_path: Path | None = None
+    artifact_uri: str | None = None
+    metadata_path: Path | None = None
+    storage = ArtifactStorage(settings)
     try:
         selection = _restore_selection(payload)
         work_dir = settings.graph_storage_dir / "work" / job_id
@@ -53,13 +58,13 @@ async def ingest_region_job(ctx: dict, job_id: str, payload: dict) -> None:
         )
         artifact_path = settings.graph_storage_dir / "artifacts" / f"{job_id}.npz"
         artifact = await asyncio.to_thread(save_graph_artifact, graph, metadata, artifact_path)
-        storage = ArtifactStorage(settings)
+        metadata_path = Path(artifact["metadata_path"])
         artifact_uri = await asyncio.to_thread(
             storage.persist, artifact_path, "graphs/" + job_id + ".npz"
         )
         if artifact_uri.startswith("s3://"):
             artifact_path.unlink(missing_ok=True)
-            Path(artifact["metadata_path"]).unlink(missing_ok=True)
+            metadata_path.unlink(missing_ok=True)
         await asyncio.to_thread(shutil.rmtree, work_dir, True)
         coverage = from_shape(
             box(
@@ -92,6 +97,14 @@ async def ingest_region_job(ctx: dict, job_id: str, payload: dict) -> None:
             job.graph_id = road_graph.id
             await session.commit()
     except Exception as exc:
+        if work_dir is not None:
+            await asyncio.to_thread(shutil.rmtree, work_dir, True)
+        if artifact_uri is not None:
+            await asyncio.to_thread(storage.delete, artifact_uri)
+        elif artifact_path is not None:
+            artifact_path.unlink(missing_ok=True)
+        if metadata_path is not None:
+            metadata_path.unlink(missing_ok=True)
         async with SessionLocal() as session:
             job = await session.get(IngestionJob, job_uuid)
             if job:
