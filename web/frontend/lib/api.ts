@@ -2,10 +2,16 @@ import type { Depot, Location, OptimizationResult } from "@/lib/types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
+function authHeaders(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  const token = window.sessionStorage.getItem("routecraft_access_token");
+  return token ? { Authorization: "Bearer " + token } : {};
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(API_BASE + path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+    headers: { "Content-Type": "application/json", ...authHeaders(), ...init?.headers },
     cache: "no-store"
   });
   if (!response.ok) {
@@ -19,6 +25,30 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(detail);
   }
   return response.json() as Promise<T>;
+}
+
+export type AuthResponse = {
+  access_token: string;
+  token_type: string;
+  user: { id: string; email: string };
+};
+
+export function login(email: string, password: string) {
+  return request<AuthResponse>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password })
+  });
+}
+
+export function register(email: string, password: string) {
+  return request<AuthResponse>("/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email, password })
+  });
+}
+
+export function getCurrentUser() {
+  return request<{ id: string; email: string }>("/auth/me");
 }
 
 export type JobStatus = {
