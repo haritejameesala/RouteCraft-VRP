@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -8,6 +10,7 @@ from functools import lru_cache
 from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 from fastapi.concurrency import run_in_threadpool
 from geoalchemy2.shape import from_shape
 from shapely.geometry import box
@@ -229,4 +232,52 @@ async def get_optimization(
     return OptimizationJobResponse(
         id=job.id, status=job.status, progress=job.progress,
         graph_id=job.graph_id, error_message=job.error_message, result=job.result_json,
+    )
+
+
+@router.get("/optimizations/{job_id}/export", tags=["optimizations"])
+async def export_optimization(
+    job_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    job = await session.scalar(
+        select(OptimizationJob).where(
+            OptimizationJob.id == job_id,
+            OptimizationJob.user_id == current_user.id,
+        )
+    )
+    if not job:
+        raise HTTPException(status_code=404, detail="Optimization job not found.")
+    if job.status != "completed" or not job.result_json:
+        raise HTTPException(status_code=409, detail="The optimization result is not ready for export.")
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "route_number", "depot_id", "fleet_tier", "stop_order", "customer_id",
+        "vehicle_load", "distance_km", "estimated_minutes", "estimated_cost",
+    ])
+    for route_number, route in enumerate(job.result_json.get("routes", []), start=1):
+        stops = route.get("stop_ids", [])
+        if not stops:
+            writer.writerow([
+                route_number, route.get("depot_id"), route.get("fleet_tier"),
+                "", "", route.get("load"), route.get("distance_km"),
+                route.get("travel_minutes"), route.get("estimated_cost"),
+            ])
+            continue
+        for stop_order, customer_id in enumerate(stops, start=1):
+            writer.writerow([
+                route_number, route.get("depot_id"), route.get("fleet_tier"),
+                stop_order, customer_id, route.get("load"),
+                route.get("distance_km"), route.get("travel_minutes"),
+                route.get("estimated_cost"),
+            ])
+    content = output.getvalue()
+    output.close()
+    return StreamingResponse(
+        iter([content]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="routecraft-plan-' + str(job.id) + '.csv"'},
     )
