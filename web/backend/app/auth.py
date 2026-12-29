@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from pwdlib import PasswordHash
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.db import get_session
+from app.models import User
+from app.schemas import AuthLoginRequest, AuthRegisterRequest, AuthResponse, UserResponse
+
+router = APIRouter(prefix="/auth", tags=["authentication"])
+settings = get_settings()
+password_hash = PasswordHash.recommended()
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+
+
+def _issue_token(user: User) -> str:
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_minutes)
+    return jwt.encode(
+        {"sub": str(user.id), "exp": expires_at},
+        settings.jwt_secret_key,
+        algorithm="HS256",
+    )
+
+
+async def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication is required.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=["HS256"])
+        user_id = uuid.UUID(payload["sub"])
+    except (jwt.InvalidTokenError, KeyError, ValueError) as exc:
+        raise unauthorized from exc
+
+    user = await session.get(User, user_id)
+    if user is None:
+        raise unauthorized
+    return user
+
+
+@router.post("/register", response_model=AuthResponse, status_code=201)
+async def register(payload: AuthRegisterRequest, session: AsyncSession = Depends(get_session)):
+    email = payload.email.strip().lower()
+    user = User(email=email, password_hash=password_hash.hash(payload.password))
+    session.add(user)
+    try:
+        await session.commit()
+        await session.refresh(user)
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
+    return AuthResponse(
+        access_token=_issue_token(user),
+        user=UserResponse(id=user.id, email=user.email),
+    )
+
+
+@router.post("/login", response_model=AuthResponse)
+async def login(payload: AuthLoginRequest, session: AsyncSession = Depends(get_session)):
+    email = payload.email.strip().lower()
+    user = await session.scalar(select(User).where(User.email == email))
+    if user is None or not password_hash.verify(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+    return AuthResponse(
+        access_token=_issue_token(user),
+        user=UserResponse(id=user.id, email=user.email),
+    )
+
+
+@router.get("/me", response_model=UserResponse)
+async def me(user: User = Depends(get_current_user)):
+    return UserResponse(id=user.id, email=user.email)
