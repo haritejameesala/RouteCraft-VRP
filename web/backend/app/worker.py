@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import tempfile
 import uuid
+from pathlib import Path
 
 from arq.connections import RedisSettings
 from geoalchemy2.shape import from_shape
@@ -12,6 +14,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db import SessionLocal, engine
 from app.models import IngestionJob, OptimizationJob, RoadGraph
+from app.storage import ArtifactStorage
 from routecraft_ingestion.pipeline import ingest_selection, save_graph_artifact
 from routecraft_ingestion.regions import BoundingBox, RegionExtract, RegionSelection
 from routecraft_native import NativeEngine
@@ -49,6 +52,13 @@ async def ingest_region_job(ctx: dict, job_id: str, payload: dict) -> None:
         )
         artifact_path = settings.graph_storage_dir / "artifacts" / f"{job_id}.npz"
         artifact = await asyncio.to_thread(save_graph_artifact, graph, metadata, artifact_path)
+        storage = ArtifactStorage(settings)
+        artifact_uri = await asyncio.to_thread(
+            storage.persist, artifact_path, "graphs/" + job_id + ".npz"
+        )
+        if artifact_uri.startswith("s3://"):
+            artifact_path.unlink(missing_ok=True)
+            Path(artifact["metadata_path"]).unlink(missing_ok=True)
         await asyncio.to_thread(shutil.rmtree, work_dir, True)
         coverage = from_shape(
             box(
@@ -67,7 +77,7 @@ async def ingest_region_job(ctx: dict, job_id: str, payload: dict) -> None:
                 source_provider="Geofabrik",
                 region_ids=sorted(item.region_id for item in selection.extracts),
                 coverage=coverage,
-                artifact_path=artifact["artifact_path"],
+                artifact_path=artifact_uri,
                 artifact_sha256=artifact["sha256"],
                 graph_schema_version=1,
                 node_count=artifact["node_count"],
@@ -106,34 +116,38 @@ async def optimize_route_job(ctx: dict, job_id: str, graph_id: str, payload: dic
 
     try:
         def run_native() -> list[dict]:
-            with NativeEngine() as native:
-                native.load_graph_artifact(artifact_path)
-                weights = payload["weights"]
-                native.set_weights(weights["distance"], weights["time"], weights["cost"])
-                customers = []
-                for item in payload["customers"]:
-                    x, y = project_lon_lat(item["longitude"], item["latitude"])
-                    customers.append({
-                        "id": item["id"], "name": item["name"],
-                        "x": x, "y": y, "demand": item["demand"],
-                    })
-                depots = []
-                for item in payload["depots"]:
-                    x, y = project_lon_lat(item["longitude"], item["latitude"])
-                    depots.append({
-                        "id": item["id"], "name": item["name"],
-                        "x": x, "y": y,
-                        "dedicated_vehicles": item["dedicated_vehicles"],
-                        "max_adhoc_vehicles": item["max_adhoc_vehicles"],
-                    })
-                from app.services.multi_depot_planner import MultiDepotPlanner
-                planner = MultiDepotPlanner(native)
-                return planner.optimize(
-                    customers,
-                    depots,
-                    capacity=payload["fleet"]["vehicle_capacity"],
-                    use_savings=payload["algorithm"] == "savings",
+            with tempfile.TemporaryDirectory(prefix="routecraft-graph-") as temp_dir:
+                local_graph = ArtifactStorage(settings).materialize(
+                    artifact_path, Path(temp_dir) / "graph.npz"
                 )
+                with NativeEngine() as native:
+                    native.load_graph_artifact(str(local_graph))
+                    weights = payload["weights"]
+                    native.set_weights(weights["distance"], weights["time"], weights["cost"])
+                    customers = []
+                    for item in payload["customers"]:
+                        x, y = project_lon_lat(item["longitude"], item["latitude"])
+                        customers.append({
+                            "id": item["id"], "name": item["name"],
+                            "x": x, "y": y, "demand": item["demand"],
+                        })
+                    depots = []
+                    for item in payload["depots"]:
+                        x, y = project_lon_lat(item["longitude"], item["latitude"])
+                        depots.append({
+                            "id": item["id"], "name": item["name"],
+                            "x": x, "y": y,
+                            "dedicated_vehicles": item["dedicated_vehicles"],
+                            "max_adhoc_vehicles": item["max_adhoc_vehicles"],
+                        })
+                    from app.services.multi_depot_planner import MultiDepotPlanner
+                    planner = MultiDepotPlanner(native)
+                    return planner.optimize(
+                        customers,
+                        depots,
+                        capacity=payload["fleet"]["vehicle_capacity"],
+                        use_savings=payload["algorithm"] == "savings",
+                    )
 
         routes = await asyncio.to_thread(run_native)
         coordinates_by_id = {
