@@ -139,6 +139,8 @@ int rc_engine_optimize(rc_engine* engine, const rc_node_input* customers,
         return fail(error, capacity, "Location arrays cannot be null when counts are non-zero.");
     if (customer_count && !depot_count)
         return fail(error, capacity, "At least one depot is required when customers exist.");
+    if (customer_count && depot_count != 1)
+        return fail(error, capacity, "The native optimizer accepts one depot per call; multi-depot coordination belongs in the service layer.");
     if (customer_count > 100000 || depot_count > 10000)
         return fail(error, capacity, "Optimization input exceeds configured safety limits.");
 
