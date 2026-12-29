@@ -239,6 +239,10 @@ class NativeEngine:
         use_savings: bool = True,
     ) -> list[dict]:
         self._ensure_open()
+        if customers and len(depots) != 1:
+            raise NativeEngineError(
+                "Native optimizer calls require exactly one depot; use MultiDepotPlanner."
+            )
         customer_names = [
             item.get("name", "").encode("utf-8") for item in customers
         ]
