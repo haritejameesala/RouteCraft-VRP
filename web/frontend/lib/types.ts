@@ -16,6 +16,7 @@ export type RouteResult = {
   fleet_tier: number;
   stop_ids: number[];
   geometry: [number, number][];
+  geometry_segments_fallback: boolean[];
   load: number;
   distance_km: number;
   travel_minutes: number;
