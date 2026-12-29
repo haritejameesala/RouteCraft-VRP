@@ -53,7 +53,7 @@ def test_native_engine_rejects_invalid_weights():
 
 def test_native_engine_rejects_customer_without_depot():
     with NativeEngine() as engine:
-        with pytest.raises(NativeEngineError, match="At least one depot"):
+        with pytest.raises(NativeEngineError, match="exactly one depot"):
             engine.optimize(
                 customers=[{"id": 1, "x": 0.0, "y": 0.0, "demand": 1}],
                 depots=[],
