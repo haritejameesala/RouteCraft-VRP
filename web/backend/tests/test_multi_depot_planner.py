@@ -58,8 +58,8 @@ def test_planner_calls_native_engine_once_per_depot_with_local_fleet():
     routes = planner.optimize(customers, depots, capacity=5, use_savings=True)
 
     assert {route["depot_id"] for route in routes} == {10, 20}
-    assert all(call["dedicated"] in {1, 2} for call in native.calls)
-    assert all(call["adhoc"] in {0, 1} for call in native.calls)
+    assert any(call["depot_id"] == 10 and call["dedicated"] == 1 and call["adhoc"] == 0 for call in native.calls)
+    assert any(call["depot_id"] == 20 and call["dedicated"] == 2 and call["adhoc"] == 1 for call in native.calls)
 
 
 def test_planner_rejects_customer_demand_above_capacity():
