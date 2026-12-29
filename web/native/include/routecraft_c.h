@@ -49,6 +49,8 @@ typedef struct rc_route_output {
     int fleet_tier;
     size_t stop_count;
     int* stop_ids;
+    size_t geometry_point_count;
+    double* geometry_lat_lon;
     int load;
     double distance_km;
     double travel_minutes;
