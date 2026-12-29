@@ -136,6 +136,18 @@ async def optimize_route_job(ctx: dict, job_id: str, graph_id: str, payload: dic
                 )
 
         routes = await asyncio.to_thread(run_native)
+        coordinates_by_id = {
+            item["id"]: [item["latitude"], item["longitude"]]
+            for item in payload["customers"] + payload["depots"]
+        }
+        for route in routes:
+            if not route["geometry"]:
+                depot_coordinate = coordinates_by_id[route["depot_id"]]
+                route["geometry"] = (
+                    [depot_coordinate]
+                    + [coordinates_by_id[customer_id] for customer_id in route["stop_ids"]]
+                    + [depot_coordinate]
+                )
         result = {
             "routes": routes,
             "route_count": len(routes),
