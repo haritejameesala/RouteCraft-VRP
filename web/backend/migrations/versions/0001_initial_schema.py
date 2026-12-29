@@ -26,8 +26,6 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.UniqueConstraint("email", name="uq_users_email"),
     )
-    op.create_index("ix_users_email", "users", ["email"], unique=True)
-
     op.create_table(
         "road_graph_versions",
         sa.Column("id", postgresql.UUID(as_uuid=True), server_default=sa.text("gen_random_uuid()"), primary_key=True),
@@ -96,5 +94,4 @@ def downgrade() -> None:
     op.drop_index("ix_road_graph_versions_status", table_name="road_graph_versions")
     op.drop_index("ix_road_graph_versions_coverage", table_name="road_graph_versions")
     op.drop_table("road_graph_versions")
-    op.drop_index("ix_users_email", table_name="users")
     op.drop_table("users")
