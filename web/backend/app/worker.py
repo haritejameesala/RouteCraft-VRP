@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import uuid
-from pathlib import Path
 
 from arq.connections import RedisSettings
 from geoalchemy2.shape import from_shape
@@ -49,6 +49,7 @@ async def ingest_region_job(ctx: dict, job_id: str, payload: dict) -> None:
         )
         artifact_path = settings.graph_storage_dir / "artifacts" / f"{job_id}.npz"
         artifact = await asyncio.to_thread(save_graph_artifact, graph, metadata, artifact_path)
+        await asyncio.to_thread(shutil.rmtree, work_dir, True)
         coverage = from_shape(
             box(
                 selection.requested_bbox.min_lon,
@@ -155,10 +156,15 @@ async def optimize_route_job(ctx: dict, job_id: str, graph_id: str, payload: dic
         raise
 
 
+async def shutdown_worker(ctx: dict) -> None:
+    await engine.dispose()
+
+
 class WorkerSettings:
     functions = [ingest_region_job, optimize_route_job]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    max_jobs = 2
+    # PBF preprocessing is memory-heavy; keep the initial worker conservative.
+    max_jobs = 1
     job_timeout = settings.ingestion_timeout_seconds + 300
     keep_result = 3600
-    on_shutdown = engine.dispose
+    on_shutdown = shutdown_worker
