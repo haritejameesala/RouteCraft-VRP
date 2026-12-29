@@ -31,10 +31,21 @@ For a multi-instance production deployment, replace this local shared-volume
 artifact path with a durable S3-compatible object-storage adapter before scaling
 workers across hosts.
 
+## Authentication
+
+The API includes email/password registration and login. Passwords are stored
+using Argon2id hashes; API access uses short-lived signed bearer tokens.
+Ingestion and optimization job records are scoped to the authenticated user.
+The frontend keeps the access token in session storage, so a browser refresh
+retains the current tab session but closing the tab clears it.
+
 ## Production notes
 
-- Set DATABASE_URL, REDIS_URL and graph storage settings through deployment
-  environment variables; do not commit credentials.
+- Set DATABASE_URL, REDIS_URL, JWT_SECRET_KEY, CORS_ORIGINS and graph storage
+  settings through deployment environment variables; never use the development
+  JWT secret in production.
+- Put authentication endpoints behind rate limiting and add email verification
+  and password recovery before a public launch.
 - Run Alembic migrations as a one-off release step before serving traffic.
 - Run API and worker as separate services from the same container image.
 - Give ingestion workers bounded CPU, memory, download size and job concurrency.
