@@ -245,11 +245,16 @@ class MultiDepotPlanner:
         )
 
     @staticmethod
-    def _distance_from_assigned_depot(customer: dict, routes: list[dict]) -> float:
+    def _distance_from_assigned_depot(
+        customer: dict, routes: list[dict], depots: list[dict]
+    ) -> float:
+        depot_by_id = {depot["id"]: depot for depot in depots}
         for route in routes:
             if customer["id"] in route["stop_ids"]:
-                depot = route["depot_coordinates"]
-                return math.hypot(customer["x"] - depot[0], customer["y"] - depot[1])
+                depot = depot_by_id[route["depot_id"]]
+                return math.hypot(
+                    customer["x"] - depot["x"], customer["y"] - depot["y"]
+                )
         return 0.0
 
     def _apply_bottleneck_feedback(
@@ -273,7 +278,7 @@ class MultiDepotPlanner:
         candidate_ids.sort(
             key=lambda customer_id: (
                 self._customer_tier(customer_id, routes),
-                self._distance_from_assigned_depot(customer_by_id[customer_id], routes),
+                self._distance_from_assigned_depot(customer_by_id[customer_id], routes, depots),
             ),
             reverse=True,
         )
