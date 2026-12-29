@@ -32,3 +32,19 @@ set_target_properties(routecraft PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN YES
 )
+
+enable_testing()
+add_executable(routecraft_dsa_tests
+    "${ROUTECRAFT_ROOT}/Source/DSA/RouteCraftDsaTests.cpp"
+    "${ROUTECRAFT_ROOT}/Source/DSA/RouteObjects.cpp"
+    "${ROUTECRAFT_ROOT}/Source/DSA/RoadNetworkAlgorithms.cpp"
+    "${ROUTECRAFT_ROOT}/Source/DSA/RouteConstructionAlgorithms.cpp"
+    "${ROUTECRAFT_ROOT}/Source/DSA/RouteImprovementAlgorithms.cpp"
+)
+target_include_directories(routecraft_dsa_tests PRIVATE "${ROUTECRAFT_ROOT}/include/DSA")
+if(MSVC)
+    target_compile_options(routecraft_dsa_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(routecraft_dsa_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME routecraft_dsa_tests COMMAND routecraft_dsa_tests)
