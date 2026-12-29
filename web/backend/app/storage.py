@@ -53,3 +53,13 @@ class ArtifactStorage:
             raise ValueError("Graph artifact S3 URI is invalid.")
         self._client().download_file(bucket, key, str(target))
         return target
+
+    def delete(self, artifact_uri: str) -> None:
+        if artifact_uri.startswith("s3://"):
+            parsed = urlparse(artifact_uri)
+            bucket = parsed.netloc
+            key = parsed.path.lstrip("/")
+            if bucket and key:
+                self._client().delete_object(Bucket=bucket, Key=key)
+            return
+        Path(artifact_uri).unlink(missing_ok=True)
