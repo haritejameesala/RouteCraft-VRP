@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import threading
+import time
 from typing import Any, Iterable
 
 import httpx
@@ -45,15 +47,29 @@ class RegionSelection:
 class GeofabrikRegionResolver:
     """Select regional PBF extracts from Geofabrik's published GeoJSON index."""
 
-    def __init__(self, index_url: str = GEOFABRIK_INDEX_URL, timeout: float = 30.0):
+    def __init__(
+        self,
+        index_url: str = GEOFABRIK_INDEX_URL,
+        timeout: float = 30.0,
+        cache_ttl_seconds: int = 6 * 60 * 60,
+    ):
         self.index_url = index_url
         self.timeout = timeout
+        self.cache_ttl_seconds = cache_ttl_seconds
+        self._cached_index: dict[str, Any] | None = None
+        self._cached_at = 0.0
+        self._cache_lock = threading.Lock()
 
     def fetch_index(self) -> dict[str, Any]:
-        with httpx.Client(timeout=self.timeout, follow_redirects=True) as client:
-            response = client.get(self.index_url)
-            response.raise_for_status()
-            return response.json()
+        with self._cache_lock:
+            if self._cached_index is not None and time.monotonic() - self._cached_at < self.cache_ttl_seconds:
+                return self._cached_index
+            with httpx.Client(timeout=self.timeout, follow_redirects=True) as client:
+                response = client.get(self.index_url)
+                response.raise_for_status()
+                self._cached_index = response.json()
+                self._cached_at = time.monotonic()
+                return self._cached_index
 
     def resolve_points(
         self,
