@@ -13,9 +13,10 @@ def test_optimization_request_accepts_valid_multi_depot_input():
             {"id": 1, "name": "C1", "latitude": 13.0, "longitude": 80.0, "demand": 4}
         ],
         "depots": [
-            {"id": 10, "name": "Depot A", "latitude": 13.1, "longitude": 80.1}
+            {"id": 10, "name": "Depot A", "latitude": 13.1, "longitude": 80.1,
+             "dedicated_vehicles": 1, "max_adhoc_vehicles": 1}
         ],
-        "fleet": {"dedicated_vehicles": 1, "max_adhoc_vehicles": 1, "vehicle_capacity": 10},
+        "fleet": {"vehicle_capacity": 10},
         "algorithm": "savings",
     })
 
