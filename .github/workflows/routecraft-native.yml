@@ -24,9 +24,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pytest
-          python -m pip install -e web/native/python
-          python -m pip install -e web/ingestion
-      - name: Test Python, ingestion and C++ integration
+          python -m pip install -r web/backend/requirements.txt
+          python -m pip install -e web/native/python -e web/ingestion
+      - name: Compile backend modules
+        run: python -m compileall -q web/backend/app
+      - name: Test Python, ingestion, backend schemas and C++ integration
         env:
           ROUTECRAFT_NATIVE_LIBRARY: ${{ github.workspace }}/build/native/libroutecraft.so
-        run: pytest -q web/native/python/tests web/ingestion/tests
+          PYTHONPATH: web/backend
+        run: pytest -q web/native/python/tests web/ingestion/tests web/backend/tests
