@@ -1,0 +1,25 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "RouteCraft API"
+    environment: str = "development"
+    database_url: str = "postgresql+asyncpg://routecraft:routecraft@localhost:5432/routecraft"
+    redis_url: str = "redis://localhost:6379/0"
+    graph_storage_dir: Path = Path("/data/graphs")
+    geofabrik_index_url: str = "https://download.geofabrik.de/index-v1.json"
+    region_buffer_km: float = 5.0
+    max_ingestion_download_bytes: int = 8 * 1024**3
+    ingestion_timeout_seconds: int = 1800
+    native_library_path: str | None = None
+    max_customers_per_optimization: int = 5000
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
