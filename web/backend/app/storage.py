@@ -15,13 +15,17 @@ class ArtifactStorage:
         self.settings = settings
 
     def _client(self):
-        return boto3.client(
-            "s3",
-            endpoint_url=self.settings.s3_endpoint_url,
-            region_name=self.settings.s3_region,
-            aws_access_key_id=self.settings.s3_access_key_id,
-            aws_secret_access_key=self.settings.s3_secret_access_key,
-        )
+        options = {"region_name": self.settings.s3_region}
+        if self.settings.s3_endpoint_url:
+            options["endpoint_url"] = self.settings.s3_endpoint_url
+        access_key = self.settings.s3_access_key_id
+        secret_key = self.settings.s3_secret_access_key
+        if bool(access_key) != bool(secret_key):
+            raise ValueError("Both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be configured together.")
+        if access_key and secret_key:
+            options["aws_access_key_id"] = access_key
+            options["aws_secret_access_key"] = secret_key
+        return boto3.client("s3", **options)
 
     def persist(self, local_path: str | Path, key: str) -> str:
         source = Path(local_path).resolve()
