@@ -154,7 +154,7 @@ async def ensure_graph(
     try:
         await request.app.state.redis.enqueue_job(
             "ingest_region_job", str(job.id), selection_data,
-            _job_id=f"routecraft-ingest-{request_hash}-{job.id}",
+            _job_id=f"routecraft-ingest-{job.id}-{uuid.uuid4()}",
             _queue_name=settings.ingestion_queue_name,
         )
     except Exception as exc:
