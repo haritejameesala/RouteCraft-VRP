@@ -3,9 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from functools import lru_cache
 from dataclasses import asdict
 
-from arq.jobs import Job
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from geoalchemy2.shape import from_shape
@@ -30,9 +30,15 @@ def _coordinates(request: RegionResolveRequest) -> list[tuple[float, float]]:
     return [(item.longitude, item.latitude) for item in request.locations]
 
 
+@lru_cache(maxsize=1)
+def _region_resolver() -> GeofabrikRegionResolver:
+    return GeofabrikRegionResolver(settings.geofabrik_index_url)
+
+
 def _resolve(request: RegionResolveRequest):
-    resolver = GeofabrikRegionResolver(settings.geofabrik_index_url)
-    return resolver.resolve_points(_coordinates(request), buffer_km=request.buffer_km)
+    return _region_resolver().resolve_points(
+        _coordinates(request), buffer_km=request.buffer_km
+    )
 
 
 def _selection_payload(selection) -> dict:
@@ -110,29 +116,31 @@ async def ensure_graph(
     if existing_graph:
         return EnsureGraphResponse(status="ready", graph_id=existing_graph.id, reused=True)
 
-    existing_job = await session.scalar(
-        select(IngestionJob).where(
-            IngestionJob.request_hash == request_hash,
-            IngestionJob.status.in_(["queued", "processing"]),
-        )
+    job = await session.scalar(
+        select(IngestionJob).where(IngestionJob.request_hash == request_hash)
     )
-    if existing_job:
-        return EnsureGraphResponse(status=existing_job.status, job_id=existing_job.id)
+    if job and job.status in {"queued", "processing"}:
+        return EnsureGraphResponse(status=job.status, job_id=job.id)
+    if job:
+        job.status = "queued"
+        job.progress = 0
+        job.error_message = None
+        job.request_payload = selection_data
+    else:
+        job = IngestionJob(request_hash=request_hash, request_payload=selection_data)
+        session.add(job)
+    await session.commit()
 
-    job = IngestionJob(request_hash=request_hash, request_payload=selection_data)
-    session.add(job)
-    await session.flush()
     try:
         await request.app.state.redis.enqueue_job(
             "ingest_region_job", str(job.id), selection_data,
-            _job_id=f"routecraft-ingest-{request_hash}",
+            _job_id=f"routecraft-ingest-{request_hash}-{job.id}",
         )
     except Exception as exc:
         job.status = "failed"
         job.error_message = "Could not enqueue the ingestion job."
         await session.commit()
         raise HTTPException(status_code=503, detail="Ingestion queue is unavailable.") from exc
-    await session.commit()
     return EnsureGraphResponse(status="queued", job_id=job.id)
 
 
@@ -162,7 +170,7 @@ async def create_optimization(
         request_payload=payload.model_dump(mode="json"),
     )
     session.add(job)
-    await session.flush()
+    await session.commit()
     try:
         await request.app.state.redis.enqueue_job(
             "optimize_route_job", str(job.id), str(graph.id), payload.model_dump(mode="json"),
@@ -173,7 +181,6 @@ async def create_optimization(
         job.error_message = "Could not enqueue the optimization job."
         await session.commit()
         raise HTTPException(status_code=503, detail="Optimization queue is unavailable.") from exc
-    await session.commit()
     return JobResponse(id=job.id, status="queued", progress=0)
 
 
