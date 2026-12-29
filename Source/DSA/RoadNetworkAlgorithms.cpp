@@ -192,6 +192,7 @@ Leg RoadNetworkAlgorithms::shortestLeg(
         }
     }
     result.score = objectiveScore(result.km, result.minutes, result.cost);
+    result.road_path_found = true;
     return result;
 }
 
