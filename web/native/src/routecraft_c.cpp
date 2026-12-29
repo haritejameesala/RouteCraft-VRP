@@ -26,7 +26,7 @@ int fail(char* out, size_t capacity, const char* message) {
     write_error(out, capacity, message);
     return 1;
 }
-bool finite(double value) { return std::isfinite(value); }
+bool is_finite_number(double value) { return std::isfinite(value); }
 void reset_output(rc_optimization_output* output) {
     if (output) { output->route_count = 0; output->routes = nullptr; }
 }
@@ -56,11 +56,11 @@ void rc_engine_destroy(rc_engine* engine) { delete engine; }
 int rc_engine_set_weights(rc_engine* engine, double distance, double time,
                           double cost, char* error, size_t capacity) {
     if (!engine) return fail(error, capacity, "Native engine is null.");
-    if (!finite(distance) || !finite(time) || !finite(cost) ||
+    if (!is_finite_number(distance) || !is_finite_number(time) || !is_finite_number(cost) ||
         distance < 0 || time < 0 || cost < 0)
         return fail(error, capacity, "Weights must be finite and non-negative.");
     const double total = distance + time + cost;
-    if (!finite(total) || total <= 0)
+    if (!is_finite_number(total) || total <= 0)
         return fail(error, capacity, "At least one objective weight must be positive.");
     try {
         engine->optimizer.setWeights(distance / total, time / total, cost / total);
@@ -86,8 +86,8 @@ int rc_engine_load_graph(rc_engine* engine, const rc_road_node_input* nodes,
         dsa::HashMap<long long, std::shared_ptr<RoadNode>> next_graph;
         for (size_t i = 0; i < node_count; ++i) {
             const auto& input = nodes[i];
-            if (!finite(input.latitude) || !finite(input.longitude) ||
-                !finite(input.projected_x) || !finite(input.projected_y) ||
+            if (!is_finite_number(input.latitude) || !is_finite_number(input.longitude) ||
+                !is_finite_number(input.projected_x) || !is_finite_number(input.projected_y) ||
                 input.latitude < -90 || input.latitude > 90 ||
                 input.longitude < -180 || input.longitude > 180)
                 return fail(error, capacity, "Road graph contains invalid coordinates.");
@@ -101,8 +101,8 @@ int rc_engine_load_graph(rc_engine* engine, const rc_road_node_input* nodes,
         for (size_t i = 0; i < edge_count; ++i) {
             const auto& edge = edges[i];
             if (edge.from_index >= node_count || edge.to_index >= node_count ||
-                !finite(edge.distance_km) || !finite(edge.travel_minutes) ||
-                !finite(edge.estimated_cost) || edge.distance_km < 0 ||
+                !is_finite_number(edge.distance_km) || !is_finite_number(edge.travel_minutes) ||
+                !is_finite_number(edge.estimated_cost) || edge.distance_km < 0 ||
                 edge.travel_minutes < 0 || edge.estimated_cost < 0)
                 return fail(error, capacity, "Road graph contains an invalid edge.");
             indexed[edge.from_index]->edges.emplace_back(indexed[edge.to_index],
@@ -148,14 +148,14 @@ int rc_engine_optimize(rc_engine* engine, const rc_node_input* customers,
         std::unordered_set<int> customer_ids, depot_ids;
         for (size_t i = 0; i < customer_count; ++i) {
             const auto& item = customers[i];
-            if (!finite(item.x) || !finite(item.y) || item.demand < 0 ||
+            if (!is_finite_number(item.x) || !is_finite_number(item.y) || item.demand < 0 ||
                 item.is_depot != 0 || !customer_ids.insert(item.id).second)
                 return fail(error, capacity, "Customer input is invalid or has duplicate IDs.");
             customer_nodes.push_back(make_node(item));
         }
         for (size_t i = 0; i < depot_count; ++i) {
             const auto& item = depots[i];
-            if (!finite(item.x) || !finite(item.y) || item.demand != 0 ||
+            if (!is_finite_number(item.x) || !is_finite_number(item.y) || item.demand != 0 ||
                 item.is_depot == 0 || !depot_ids.insert(item.id).second)
                 return fail(error, capacity, "Depot input is invalid or has duplicate IDs.");
             depot_nodes.push_back(make_node(item));
