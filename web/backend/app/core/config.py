@@ -25,6 +25,11 @@ class Settings(BaseSettings):
         min_length=32,
     )
     access_token_minutes: int = Field(default=60, ge=5, le=1440)
+    s3_bucket: str | None = None
+    s3_endpoint_url: str | None = None
+    s3_region: str = "us-east-1"
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
 
     @model_validator(mode="after")
     def require_production_secret(self):
