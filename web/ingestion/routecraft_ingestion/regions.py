@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any, Iterable
 
 import httpx
@@ -73,14 +74,17 @@ class GeofabrikRegionResolver:
 
         mean_lat = sum(lat for _, lat in points) / len(points)
         lat_buffer = buffer_km / 110.574
-        lon_scale = max(0.1, abs(__import__("math").cos(__import__("math").radians(mean_lat))))
+        lon_scale = max(0.1, abs(math.cos(math.radians(mean_lat))))
         lon_buffer = buffer_km / (111.320 * lon_scale)
-        bbox = BoundingBox(
-            min(lon for lon, _ in points) - lon_buffer,
-            min(lat for _, lat in points) - lat_buffer,
-            max(lon for lon, _ in points) + lon_buffer,
-            max(lat for _, lat in points) + lat_buffer,
-        )
+        min_lon = max(-180.0, min(lon for lon, _ in points) - lon_buffer)
+        max_lon = min(180.0, max(lon for lon, _ in points) + lon_buffer)
+        min_lat = max(-90.0, min(lat for _, lat in points) - lat_buffer)
+        max_lat = min(90.0, max(lat for _, lat in points) + lat_buffer)
+        if min_lon == max_lon:
+            min_lon, max_lon = max(-180.0, min_lon - 1e-6), min(180.0, max_lon + 1e-6)
+        if min_lat == max_lat:
+            min_lat, max_lat = max(-90.0, min_lat - 1e-6), min(90.0, max_lat + 1e-6)
+        bbox = BoundingBox(min_lon, min_lat, max_lon, max_lat)
         bbox.validate()
         index_data = index if index is not None else self.fetch_index()
         features = index_data.get("features", [])
