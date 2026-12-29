@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: routecraft
+      POSTGRES_USER: routecraft
+      POSTGRES_PASSWORD: routecraft_local_only
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U routecraft -d routecraft"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ../..
+      dockerfile: web/backend/Dockerfile
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
+      REDIS_URL: redis://redis:6379/0
+      GRAPH_STORAGE_DIR: /data/graphs
+      ENVIRONMENT: development
+    ports:
+      - "8000:8000"
+    volumes:
+      - graph_data:/data/graphs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: web/backend/Dockerfile
+    command: arq app.worker.WorkerSettings
+    environment:
+      DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
+      REDIS_URL: redis://redis:6379/0
+      GRAPH_STORAGE_DIR: /data/graphs
+      ENVIRONMENT: development
+    volumes:
+      - graph_data:/data/graphs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  graph_data:
