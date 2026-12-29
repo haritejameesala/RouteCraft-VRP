@@ -202,33 +202,42 @@ class NativeEngine:
         _check(status, error)
 
     def load_graph_artifact(self, artifact_path: str | Path) -> None:
-        """Load a graph artifact produced by routecraft-ingestion."""
+        """Load a graph artifact without expanding millions of rows into Python dicts."""
         import numpy as np
 
+        self._ensure_open()
+        node_dtype = np.dtype(
+            [("id", np.int64), ("lat", np.float64), ("lon", np.float64),
+             ("x", np.float64), ("y", np.float64)],
+            align=True,
+        )
+        edge_dtype = np.dtype(
+            [("from", np.uintp), ("to", np.uintp), ("km", np.float64),
+             ("minutes", np.float64), ("cost", np.float64)],
+            align=True,
+        )
         with np.load(artifact_path, allow_pickle=False) as archive:
-            node_array = archive["nodes"]
-            edge_array = archive["edges"]
-            nodes = [
-                {
-                    "id": int(row["id"]),
-                    "latitude": float(row["lat"]),
-                    "longitude": float(row["lon"]),
-                    "projected_x": float(row["x"]),
-                    "projected_y": float(row["y"]),
-                }
-                for row in node_array
-            ]
-            edges = [
-                {
-                    "from_index": int(row["from"]),
-                    "to_index": int(row["to"]),
-                    "distance_km": float(row["km"]),
-                    "travel_minutes": float(row["minutes"]),
-                    "estimated_cost": float(row["cost"]),
-                }
-                for row in edge_array
-            ]
-        self.load_graph(nodes, edges)
+            nodes = np.ascontiguousarray(archive["nodes"], dtype=node_dtype)
+            edges = np.ascontiguousarray(archive["edges"], dtype=edge_dtype)
+
+        if nodes.dtype.itemsize != ct.sizeof(_RoadNodeInput):
+            raise NativeEngineError("Road graph node layout does not match the native ABI.")
+        if edges.dtype.itemsize != ct.sizeof(_RoadEdgeInput):
+            raise NativeEngineError("Road graph edge layout does not match the native ABI.")
+
+        node_pointer = ct.cast(nodes.ctypes.data, ct.POINTER(_RoadNodeInput))
+        edge_pointer = ct.cast(edges.ctypes.data, ct.POINTER(_RoadEdgeInput))
+        error = ct.create_string_buffer(1024)
+        status = self._lib.rc_engine_load_graph(
+            self._handle,
+            node_pointer,
+            len(nodes),
+            edge_pointer,
+            len(edges),
+            error,
+            len(error),
+        )
+        _check(status, error)
 
     def optimize(
         self,
