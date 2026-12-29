@@ -181,9 +181,41 @@ int rc_engine_optimize(rc_engine* engine, const rc_node_input* customers,
                     for (size_t j = 0; j < result.stop_count; ++j)
                         result.stop_ids[j] = route.stops[j]->id;
                 }
+
+                // Return the actual Dijkstra road geometry for each leg so the
+                // browser can draw the computed route rather than a straight chord.
+                std::vector<std::shared_ptr<Node>> visit_order;
+                visit_order.reserve(route.stops.size() + 2);
+                visit_order.push_back(route.depot);
+                for (const auto& stop : route.stops) visit_order.push_back(stop);
+                visit_order.push_back(route.depot);
+
+                std::vector<double> geometry;
+                for (size_t leg_index = 0; leg_index + 1 < visit_order.size(); ++leg_index) {
+                    const Leg leg = engine->optimizer.leg(
+                        visit_order[leg_index], visit_order[leg_index + 1]
+                    );
+                    for (const auto& road_node : leg.path) {
+                        if (!geometry.empty()) {
+                            const size_t last = geometry.size() - 2;
+                            if (geometry[last] == road_node->lat &&
+                                geometry[last + 1] == road_node->lon) continue;
+                        }
+                        geometry.push_back(road_node->lat);
+                        geometry.push_back(road_node->lon);
+                    }
+                }
+                result.geometry_point_count = geometry.size() / 2;
+                if (!geometry.empty()) {
+                    result.geometry_lat_lon = new double[geometry.size()];
+                    std::copy(geometry.begin(), geometry.end(), result.geometry_lat_lon);
+                }
             }
         } catch (...) {
-            for (size_t i = 0; i < routes.size(); ++i) delete[] allocated[i].stop_ids;
+            for (size_t i = 0; i < routes.size(); ++i) {
+                delete[] allocated[i].stop_ids;
+                delete[] allocated[i].geometry_lat_lon;
+            }
             delete[] allocated;
             throw;
         }
@@ -199,8 +231,10 @@ int rc_engine_optimize(rc_engine* engine, const rc_node_input* customers,
 
 void rc_optimization_output_free(rc_optimization_output* output) {
     if (!output) return;
-    for (size_t i = 0; i < output->route_count; ++i)
+    for (size_t i = 0; i < output->route_count; ++i) {
         delete[] output->routes[i].stop_ids;
+        delete[] output->routes[i].geometry_lat_lon;
+    }
     delete[] output->routes;
     reset_output(output);
 }
