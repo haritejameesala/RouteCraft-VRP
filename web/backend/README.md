@@ -49,7 +49,8 @@ retains the current tab session but closing the tab clears it.
 - Put authentication endpoints behind rate limiting and add email verification
   and password recovery before a public launch.
 - Run Alembic migrations as a one-off release step before serving traffic.
-- Run API and worker as separate services from the same container image.
+- Run the API, ingestion worker and optimization worker as separate services
+  from the same container image.
 - Give ingestion workers bounded CPU, memory, download size and job concurrency.
 - Add authentication and tenant ownership before exposing user-owned plans;
   the current API is a backend foundation and is not yet safe for public,
