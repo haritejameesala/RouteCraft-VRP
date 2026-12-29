@@ -35,6 +35,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       GRAPH_STORAGE_DIR: /data/graphs
       ENVIRONMENT: development
+      JWT_SECRET_KEY: local-compose-change-this-secret-before-deploying
+      CORS_ORIGINS: '["http://localhost:3000"]'
     ports:
       - "8000:8000"
     volumes:
