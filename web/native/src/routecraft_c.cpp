@@ -1,6 +1,7 @@
 #include "routecraft_c.h"
 #include "RouteOptimizer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <exception>
