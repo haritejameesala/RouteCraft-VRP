@@ -106,6 +106,7 @@ Leg RoadNetworkAlgorithms::shortestLeg(
     Leg result;
     if (start == target) {
         result.path.push_back(start);
+        result.road_path_found = true;
         return result;
     }
 
