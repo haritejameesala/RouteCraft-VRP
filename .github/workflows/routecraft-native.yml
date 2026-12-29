@@ -9,6 +9,35 @@ on:
 jobs:
   native-linux:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_ci@localhost:5432/routecraft
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET_KEY: routecraft-ci-secret-key-change-before-production
+      CORS_ORIGINS: '["http://localhost:3000"]'
+      GRAPH_STORAGE_DIR: /tmp/routecraft-graphs
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: routecraft
+          POSTGRES_USER: routecraft
+          POSTGRES_PASSWORD: routecraft_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U routecraft -d routecraft"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - name: Configure native build
@@ -28,6 +57,9 @@ jobs:
           python -m pip install -e web/native/python -e web/ingestion
       - name: Compile backend modules
         run: python -m compileall -q web/backend/app
+      - name: Apply PostGIS database migrations
+        working-directory: web/backend
+        run: alembic upgrade head
       - name: Test Python, ingestion, backend schemas and C++ integration
         env:
           ROUTECRAFT_NATIVE_LIBRARY: ${{ github.workspace }}/build/native/libroutecraft.so
