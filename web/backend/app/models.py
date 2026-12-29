@@ -33,7 +33,7 @@ class RoadGraph(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="ready")
     source_provider: Mapped[str] = mapped_column(String(40), nullable=False)
     region_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
-    coverage: Mapped[object] = mapped_column(Geometry("POLYGON", srid=4326, spatial_index=True), nullable=False)
+    coverage: Mapped[object] = mapped_column(Geometry("POLYGON", srid=4326, spatial_index=False), nullable=False)
     artifact_path: Mapped[str] = mapped_column(Text, nullable=False)
     artifact_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     graph_schema_version: Mapped[int] = mapped_column(Integer, nullable=False)
