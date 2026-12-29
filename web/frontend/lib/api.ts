@@ -105,3 +105,15 @@ export async function createOptimization(input: {
 export function getOptimization(jobId: string) {
   return request<JobStatus & { result?: OptimizationResult | null }>("/optimizations/" + jobId);
 }
+
+
+export async function exportOptimization(jobId: string): Promise<Blob> {
+  const response = await fetch(API_BASE + "/optimizations/" + jobId + "/export", {
+    headers: authHeaders(),
+    cache: "no-store"
+  });
+  if (!response.ok) {
+    throw new Error("Could not export the route plan (" + response.status + ").");
+  }
+  return response.blob();
+}
