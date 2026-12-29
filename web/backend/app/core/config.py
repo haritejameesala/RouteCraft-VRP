@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     graph_storage_dir: Path = Path("/data/graphs")
     geofabrik_index_url: str = "https://download.geofabrik.de/index-v1.json"
     region_buffer_km: float = 5.0
+    graph_refresh_days: int = 7
     max_ingestion_download_bytes: int = 8 * 1024**3
     ingestion_timeout_seconds: int = 1800
     native_library_path: str | None = None
