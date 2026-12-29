@@ -4,16 +4,34 @@
 
 **Course:** CSLR31 — Data Structures Laboratory
 
-**Implementation:** Java, C++17, and JNI
+**Desktop implementation:** Java, C++17, and JNI  
+**Web implementation:** Next.js, TypeScript, FastAPI, PostgreSQL/PostGIS, Redis, and C++17
 
-RouteCraft is a desktop application for planning capacity-constrained delivery
-routes from multiple depots. Users configure depots, customers, customer
-demands, vehicle capacities, and depot-specific fleet availability. The
-application builds and scores routes, improves stop order, and reports demand
-that the configured real fleet cannot serve.
+RouteCraft is a multi-depot vehicle-routing system for capacity-constrained
+delivery planning. It supports depot-specific fleet availability, customer
+demand, route construction and local improvement, and reporting of demand the
+configured real fleet cannot serve.
 
-The project combines a Java Swing interface and planning coordinator with a
-native C++ data-structures and algorithms engine. JNI connects the two layers.
+The original desktop edition combines Java Swing with a native C++ DSA engine.
+The web edition reuses the same C++ routing algorithms through a stable C ABI
+and adds automatic geographical road-data ingestion.
+
+## Web edition
+
+The web application is implemented under [web/](web/README.md). It includes:
+
+- A Next.js interactive map and route-planning workspace.
+- FastAPI endpoints, user authentication and asynchronous optimization jobs.
+- Automatic selection and ingestion of Geofabrik regional OSM PBF extracts.
+- Versioned directed road graphs, PostGIS coverage metadata and optional
+  S3-compatible artifact storage.
+- Python bindings to the existing C++17 routing engine.
+
+Run the web stack locally using Docker Compose, apply the Alembic migration,
+then start the frontend. See [web/README.md](web/README.md) for exact commands,
+environment settings and production limitations.
+
+The original Java/JNI desktop build instructions remain below.
 
 ## Contents
 
