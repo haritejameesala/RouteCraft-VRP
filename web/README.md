@@ -14,7 +14,7 @@ ctypes adapter.
 
 ## Local startup
 
-1. Start PostGIS, Redis, the API and the ingestion/optimization worker:
+1. Start PostGIS, Redis, the API, ingestion worker and optimization worker:
 
        docker compose -f web/backend/docker-compose.yml up --build
 
