@@ -223,9 +223,8 @@ async def shutdown_worker(ctx: dict) -> None:
 
 class IngestionWorkerSettings:
     functions = [ingest_region_job]
-    redis_settings = RedisSettings.from_dsn(
-        settings.redis_url, queue_name=settings.ingestion_queue_name
-    )
+    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    queue_name = settings.ingestion_queue_name
     max_jobs = 1
     job_timeout = settings.ingestion_timeout_seconds + 300
     keep_result = 3600
@@ -234,9 +233,8 @@ class IngestionWorkerSettings:
 
 class OptimizationWorkerSettings:
     functions = [optimize_route_job]
-    redis_settings = RedisSettings.from_dsn(
-        settings.redis_url, queue_name=settings.optimization_queue_name
-    )
+    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    queue_name = settings.optimization_queue_name
     max_jobs = 2
     job_timeout = settings.optimization_timeout_seconds
     keep_result = 3600
