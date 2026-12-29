@@ -52,16 +52,46 @@ services:
       redis:
         condition: service_healthy
 
-  worker:
+  ingestion-worker:
     build:
       context: ../..
       dockerfile: web/backend/Dockerfile
-    command: arq app.worker.WorkerSettings
+    command: arq app.worker.IngestionWorkerSettings
     environment:
       DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
       REDIS_URL: redis://redis:6379/0
       GRAPH_STORAGE_DIR: /data/graphs
       ENVIRONMENT: development
+      JWT_SECRET_KEY: local-compose-change-this-secret-before-deploying
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+    volumes:
+      - graph_data:/data/graphs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  optimization-worker:
+    build:
+      context: ../..
+      dockerfile: web/backend/Dockerfile
+    command: arq app.worker.OptimizationWorkerSettings
+    environment:
+      DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
+      REDIS_URL: redis://redis:6379/0
+      GRAPH_STORAGE_DIR: /data/graphs
+      ENVIRONMENT: development
+      JWT_SECRET_KEY: local-compose-change-this-secret-before-deploying
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
     volumes:
       - graph_data:/data/graphs
     depends_on:
