@@ -155,6 +155,7 @@ async def ensure_graph(
         await request.app.state.redis.enqueue_job(
             "ingest_region_job", str(job.id), selection_data,
             _job_id=f"routecraft-ingest-{request_hash}-{job.id}",
+            _queue_name=settings.ingestion_queue_name,
         )
     except Exception as exc:
         job.status = "failed"
@@ -206,6 +207,7 @@ async def create_optimization(
         await request.app.state.redis.enqueue_job(
             "optimize_route_job", str(job.id), str(graph.id), payload.model_dump(mode="json"),
             _job_id=f"routecraft-optimize-{job.id}",
+            _queue_name=settings.optimization_queue_name,
         )
     except Exception as exc:
         job.status = "failed"
