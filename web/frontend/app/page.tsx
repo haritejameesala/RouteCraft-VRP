@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -15,7 +15,7 @@ import {
   Truck,
   X
 } from "lucide-react";
-import { createOptimization, ensureGraph, getIngestionJob, getOptimization } from "@/lib/api";
+import { createOptimization, ensureGraph, getCurrentUser, getIngestionJob, getOptimization, login, register } from "@/lib/api";
 import type { Depot, Location, OptimizationResult } from "@/lib/types";
 
 const RouteMap = dynamic(() => import("@/components/route-map"), {
@@ -40,10 +40,52 @@ export default function HomePage() {
   const [statusText, setStatusText] = useState("Place a depot and customers to begin.");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<OptimizationResult | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  useEffect(() => {
+    const token = window.sessionStorage.getItem("routecraft_access_token");
+    if (!token) {
+      setAuthReady(true);
+      return;
+    }
+    getCurrentUser()
+      .then(() => setAuthenticated(true))
+      .catch(() => window.sessionStorage.removeItem("routecraft_access_token"))
+      .finally(() => setAuthReady(true));
+  }, []);
 
   const allLocations = useMemo(() => [...depots, ...customers], [depots, customers]);
   const routeRows = result?.routes ?? [];
   const busy = stage === "ingesting" || stage === "optimizing";
+
+  async function submitAuth(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const response = authMode === "login"
+        ? await login(email, password)
+        : await register(email, password);
+      window.sessionStorage.setItem("routecraft_access_token", response.access_token);
+      setAuthenticated(true);
+    } catch (cause) {
+      setAuthError(cause instanceof Error ? cause.message : "Authentication failed.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  function signOut() {
+    window.sessionStorage.removeItem("routecraft_access_token");
+    setAuthenticated(false);
+    setResult(null);
+  }
 
   function nextId() {
     return Math.max(0, ...allLocations.map((item) => item.id)) + 1;
@@ -166,6 +208,39 @@ export default function HomePage() {
     return depots.find((item) => item.id === id)?.name ?? ("Depot " + id);
   }
 
+  if (!authReady) {
+    return <main className="grid min-h-screen place-items-center bg-[#f5f4ef] text-sm text-[#66756a]">Loading RouteCraft…</main>;
+  }
+
+  if (!authenticated) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#f5f4ef] px-4 text-[#17231d]">
+        <div className="w-full max-w-[420px] rounded-2xl border border-[#dfe3dc] bg-white p-7 shadow-panel">
+          <div className="mb-6 flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-lg bg-[#244536] text-xl font-bold text-white">R</div>
+            <div><div className="text-sm font-bold tracking-[0.13em] text-[#244536]">ROUTECRAFT</div><div className="text-[10px] tracking-[0.12em] text-[#78847b]">ROUTING INTELLIGENCE</div></div>
+          </div>
+          <h1 className="text-2xl font-semibold">{authMode === "login" ? "Sign in" : "Create your account"}</h1>
+          <p className="mt-1 text-sm text-[#778279]">Access your route plans and optimization jobs.</p>
+          <form className="mt-6 space-y-3" onSubmit={submitAuth}>
+            <label className="block text-xs font-medium text-[#66756a]">Email address
+              <input className="field mt-1" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+            </label>
+            <label className="block text-xs font-medium text-[#66756a]">Password
+              <input className="field mt-1" type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} minLength={authMode === "register" ? 12 : 1} required value={password} onChange={(event) => setPassword(event.target.value)} />
+            </label>
+            {authMode === "register" && <p className="text-[11px] text-[#8a958c]">Use at least 12 characters.</p>}
+            {authError && <p className="text-xs text-[#a34d42]">{authError}</p>}
+            <button className="btn-primary mt-2 w-full" type="submit" disabled={authBusy}>{authBusy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}</button>
+          </form>
+          <button className="mt-4 w-full text-xs font-semibold text-[#45664f]" onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setAuthError(null); }}>
+            {authMode === "login" ? "New to RouteCraft? Create an account" : "Already have an account? Sign in"}
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="min-h-screen bg-[#f5f4ef] text-[#17231d]">
       <header className="flex h-[68px] items-center justify-between border-b border-[#dfe3dc] bg-white px-6">
@@ -180,7 +255,10 @@ export default function HomePage() {
           <span className="h-2 w-2 rounded-full bg-[#4f8a63]" />
           C++17 engine · Automatic OSM data
         </div>
-        <div className="rounded-full border border-[#dfe3dc] px-3 py-1.5 text-xs font-medium text-[#536257]">Web edition</div>
+        <div className="flex items-center gap-3">
+          <div className="rounded-full border border-[#dfe3dc] px-3 py-1.5 text-xs font-medium text-[#536257]">Web edition</div>
+          <button className="text-xs font-semibold text-[#66756a] hover:text-[#244536]" onClick={signOut}>Sign out</button>
+        </div>
       </header>
 
       <div className="grid min-h-[calc(100vh-68px)] grid-cols-1 xl:grid-cols-[390px_minmax(0,1fr)]">
