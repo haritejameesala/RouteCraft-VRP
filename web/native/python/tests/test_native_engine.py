@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from routecraft_native import NativeEngine, NativeEngineError
@@ -91,3 +92,41 @@ def test_native_engine_preserves_disconnected_components_and_marks_fallback():
     assert len(routes) == 1
     assert routes[0]["geometry_segments_fallback"]
     assert all(routes[0]["geometry_segments_fallback"])
+
+
+def test_native_engine_loads_compact_graph_artifact_without_dict_conversion(tmp_path):
+    node_dtype = np.dtype(
+        [("id", "<i8"), ("lat", "<f8"), ("lon", "<f8"), ("x", "<f8"), ("y", "<f8")]
+    )
+    edge_dtype = np.dtype(
+        [("from", "<u8"), ("to", "<u8"), ("km", "<f8"), ("minutes", "<f8"), ("cost", "<f8")]
+    )
+    nodes = np.array(
+        [
+            (101, 13.0, 80.0, 0.0, 0.0),
+            (102, 13.001, 80.001, 1.0, 0.0),
+        ],
+        dtype=node_dtype,
+    )
+    edges = np.array(
+        [
+            (0, 1, 1.0, 2.0, 1.0),
+            (1, 0, 1.0, 2.0, 1.0),
+        ],
+        dtype=edge_dtype,
+    )
+    artifact = tmp_path / "tiny-graph.npz"
+    np.savez_compressed(artifact, nodes=nodes, edges=edges)
+
+    with NativeEngine() as engine:
+        engine.load_graph_artifact(artifact)
+        routes = engine.optimize(
+            customers=[{"id": 1, "x": 1.0, "y": 0.0, "demand": 2}],
+            depots=[{"id": 10, "x": 0.0, "y": 0.0}],
+            dedicated_vehicles=1,
+            max_adhoc_vehicles=0,
+            vehicle_capacity=5,
+        )
+
+    assert len(routes) == 1
+    assert routes[0]["distance_km"] > 0
