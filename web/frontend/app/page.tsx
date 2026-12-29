@@ -15,7 +15,7 @@ import {
   Truck,
   X
 } from "lucide-react";
-import { createOptimization, ensureGraph, getCurrentUser, getIngestionJob, getOptimization, login, register } from "@/lib/api";
+import { createOptimization, ensureGraph, exportOptimization, getCurrentUser, getIngestionJob, getOptimization, login, register } from "@/lib/api";
 import type { Depot, Location, OptimizationResult } from "@/lib/types";
 
 const RouteMap = dynamic(() => import("@/components/route-map"), {
@@ -40,6 +40,8 @@ export default function HomePage() {
   const [statusText, setStatusText] = useState("Place a depot and customers to begin.");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<OptimizationResult | null>(null);
+  const [resultJobId, setResultJobId] = useState<string | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
@@ -78,6 +80,26 @@ export default function HomePage() {
       setAuthError(cause instanceof Error ? cause.message : "Authentication failed.");
     } finally {
       setAuthBusy(false);
+    }
+  }
+
+  async function downloadCsv() {
+    if (!resultJobId) return;
+    setExportBusy(true);
+    try {
+      const blob = await exportOptimization(resultJobId);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "routecraft-plan.csv";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "CSV export failed.");
+    } finally {
+      setExportBusy(false);
     }
   }
 
@@ -182,6 +204,7 @@ export default function HomePage() {
         weights: normalized,
         algorithm
       });
+      setResultJobId(optimization.id);
       const optimized = await pollOptimization(optimization.id);
       setResult(optimized);
       setStage("complete");
@@ -376,7 +399,10 @@ export default function HomePage() {
             <div className="mt-4 rounded-xl border border-[#dfe3dc] bg-white p-4 shadow-sm">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div><div className="text-[11px] font-bold tracking-[0.12em] text-[#8b958d]">OPTIMIZATION RESULT</div><h2 className="mt-1 text-base font-semibold">Route plan summary</h2></div>
-                {result.has_virtual_routes && <span className="rounded-full bg-[#f7ece7] px-3 py-1 text-[11px] font-semibold text-[#9a5748]">Virtual fleet required</span>}
+                <div className="flex items-center gap-2">
+                  {result.has_virtual_routes && <span className="rounded-full bg-[#f7ece7] px-3 py-1 text-[11px] font-semibold text-[#9a5748]">Virtual fleet required</span>}
+                  <button className="btn-secondary text-xs" onClick={downloadCsv} disabled={exportBusy}>{exportBusy ? "Preparing CSV…" : "Export CSV"}</button>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                 <Metric icon={<Route size={15} />} label="Routes" value={String(result.route_count)} />
