@@ -47,9 +47,9 @@ enables PostGIS with CREATE EXTENSION IF NOT EXISTS postgis.
 3. Set DATABASE_URL to the Neon pooled connection string. Use the hostname
    containing -pooler, SQLAlchemy's postgresql+asyncpg driver, and append
    ssl=require&prepared_statement_cache_size=0 to the URL query string.
-4. Keep DATABASE_POOL_SIZE small (3 for the API, 1 for each worker) and
-   DATABASE_MAX_OVERFLOW=0 so multiple service replicas do not exhaust the
-   database connection budget.
+4. Keep DATABASE_POOL_SIZE small (3 for the API, 1 for each worker), set
+   DATABASE_MAX_OVERFLOW=0 and DATABASE_STATEMENT_CACHE_SIZE=0 for pooled
+   connections so service replicas do not exhaust the database connection budget.
 5. Do not expose the database URL in frontend variables or commit it to Git.
 
 Example URL shape (replace placeholders with the values Neon provides):
