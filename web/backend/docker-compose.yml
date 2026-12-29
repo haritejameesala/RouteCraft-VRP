@@ -29,7 +29,7 @@ services:
     build:
       context: ../..
       dockerfile: web/backend/Dockerfile
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment:
       DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
       REDIS_URL: redis://redis:6379/0
