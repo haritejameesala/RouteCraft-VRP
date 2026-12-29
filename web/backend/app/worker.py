@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+import asyncio
+import uuid
+from pathlib import Path
+
+from arq.connections import RedisSettings
+from geoalchemy2.shape import from_shape
+from shapely.geometry import box
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.db import SessionLocal, engine
+from app.models import IngestionJob, OptimizationJob, RoadGraph
+from routecraft_ingestion.pipeline import ingest_selection, save_graph_artifact
+from routecraft_ingestion.regions import BoundingBox, RegionExtract, RegionSelection
+from routecraft_native import NativeEngine
+from routecraft_ingestion.graph_builder import project_lon_lat
+
+settings = get_settings()
+
+
+def _restore_selection(payload: dict) -> RegionSelection:
+    return RegionSelection(
+        requested_bbox=BoundingBox(**payload["requested_bbox"]),
+        extracts=tuple(RegionExtract(**item) for item in payload["extracts"]),
+    )
+
+
+async def ingest_region_job(ctx: dict, job_id: str, payload: dict) -> None:
+    job_uuid = uuid.UUID(job_id)
+    async with SessionLocal() as session:
+        job = await session.get(IngestionJob, job_uuid)
+        if not job:
+            return
+        job.status = "processing"
+        job.progress = 5
+        await session.commit()
+
+    try:
+        selection = _restore_selection(payload)
+        work_dir = settings.graph_storage_dir / "work" / job_id
+        graph, metadata = await asyncio.to_thread(
+            ingest_selection,
+            selection,
+            work_dir,
+            max_download_bytes=settings.max_ingestion_download_bytes,
+            command_timeout_seconds=settings.ingestion_timeout_seconds,
+        )
+        artifact_path = settings.graph_storage_dir / "artifacts" / f"{job_id}.npz"
+        artifact = await asyncio.to_thread(save_graph_artifact, graph, metadata, artifact_path)
+        coverage = from_shape(
+            box(
+                selection.requested_bbox.min_lon,
+                selection.requested_bbox.min_lat,
+                selection.requested_bbox.max_lon,
+                selection.requested_bbox.max_lat,
+            ), srid=4326,
+        )
+        async with SessionLocal() as session:
+            job = await session.get(IngestionJob, job_uuid)
+            if not job:
+                return
+            road_graph = RoadGraph(
+                status="ready",
+                source_provider="Geofabrik",
+                region_ids=sorted(item.region_id for item in selection.extracts),
+                coverage=coverage,
+                artifact_path=artifact["artifact_path"],
+                artifact_sha256=artifact["sha256"],
+                graph_schema_version=1,
+                node_count=artifact["node_count"],
+                directed_edge_count=artifact["directed_edge_count"],
+                metadata_json=metadata,
+            )
+            session.add(road_graph)
+            await session.flush()
+            job.status = "completed"
+            job.progress = 100
+            job.graph_id = road_graph.id
+            await session.commit()
+    except Exception as exc:
+        async with SessionLocal() as session:
+            job = await session.get(IngestionJob, job_uuid)
+            if job:
+                job.status = "failed"
+                job.progress = 100
+                job.error_message = str(exc)[:2000]
+                await session.commit()
+        raise
+
+
+async def optimize_route_job(ctx: dict, job_id: str, graph_id: str, payload: dict) -> None:
+    job_uuid = uuid.UUID(job_id)
+    graph_uuid = uuid.UUID(graph_id)
+    async with SessionLocal() as session:
+        job = await session.get(OptimizationJob, job_uuid)
+        graph = await session.get(RoadGraph, graph_uuid)
+        if not job or not graph or graph.status != "ready":
+            return
+        job.status = "processing"
+        job.progress = 10
+        artifact_path = graph.artifact_path
+        await session.commit()
+
+    try:
+        def run_native() -> list[dict]:
+            with NativeEngine() as native:
+                native.load_graph_artifact(artifact_path)
+                weights = payload["weights"]
+                native.set_weights(weights["distance"], weights["time"], weights["cost"])
+                customers = []
+                for item in payload["customers"]:
+                    x, y = project_lon_lat(item["longitude"], item["latitude"])
+                    customers.append({"id": item["id"], "name": item["name"], "x": x, "y": y, "demand": item["demand"]})
+                depots = []
+                for item in payload["depots"]:
+                    x, y = project_lon_lat(item["longitude"], item["latitude"])
+                    depots.append({"id": item["id"], "name": item["name"], "x": x, "y": y})
+                fleet = payload["fleet"]
+                return native.optimize(
+                    customers, depots,
+                    dedicated_vehicles=fleet["dedicated_vehicles"],
+                    max_adhoc_vehicles=fleet["max_adhoc_vehicles"],
+                    vehicle_capacity=fleet["vehicle_capacity"],
+                    use_savings=payload["algorithm"] == "savings",
+                )
+
+        routes = await asyncio.to_thread(run_native)
+        result = {
+            "routes": routes,
+            "route_count": len(routes),
+            "served_customers": sum(len(route["stop_ids"]) for route in routes),
+            "total_distance_km": sum(route["distance_km"] for route in routes),
+            "total_estimated_minutes": sum(route["travel_minutes"] for route in routes),
+            "total_estimated_cost": sum(route["estimated_cost"] for route in routes),
+            "has_virtual_routes": any(route["fleet_tier"] == 2 for route in routes),
+            "metrics_are_estimates": True,
+        }
+        async with SessionLocal() as session:
+            job = await session.get(OptimizationJob, job_uuid)
+            if job:
+                job.status = "completed"
+                job.progress = 100
+                job.result_json = result
+                await session.commit()
+    except Exception as exc:
+        async with SessionLocal() as session:
+            job = await session.get(OptimizationJob, job_uuid)
+            if job:
+                job.status = "failed"
+                job.progress = 100
+                job.error_message = str(exc)[:2000]
+                await session.commit()
+        raise
+
+
+class WorkerSettings:
+    functions = [ingest_region_job, optimize_route_job]
+    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    max_jobs = 2
+    job_timeout = settings.ingestion_timeout_seconds + 300
+    keep_result = 3600
+    on_shutdown = engine.dispose
