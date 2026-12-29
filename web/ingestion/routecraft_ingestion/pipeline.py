@@ -51,7 +51,7 @@ def _download_pbf(url: str, destination: Path, max_bytes: int) -> str:
         if size == 0:
             raise IngestionError("The provider returned an empty PBF file.")
         os.replace(temporary, destination)
-        return digest.hexdigest()
+        return digest.hexdigest(), size
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
@@ -104,11 +104,16 @@ def ingest_selection(
 
     clipped_paths: list[str] = []
     source_records: list[dict] = []
+    total_downloaded = 0
     for extract in selection.extracts:
         safe_id = "".join(char for char in extract.region_id if char.isalnum() or char in "-_ ").replace(" ", "_")
         source_path = downloads / f"{safe_id}.osm.pbf"
         clipped_path = clips / f"{safe_id}.clipped.osm.pbf"
-        checksum = _download_pbf(extract.pbf_url, source_path, max_download_bytes)
+        remaining_bytes = max_download_bytes - total_downloaded
+        if remaining_bytes <= 0:
+            raise IngestionError("Selected extracts exceeded the total download-size limit.")
+        checksum, downloaded_bytes = _download_pbf(extract.pbf_url, source_path, remaining_bytes)
+        total_downloaded += downloaded_bytes
         _clip_extract(source_path, clipped_path, selection.requested_bbox, command_timeout_seconds)
         clipped_paths.append(str(clipped_path))
         source_records.append({
@@ -158,10 +163,14 @@ def save_graph_artifact(graph: RoadGraph, metadata: dict, destination: str | Pat
     metadata_temp = metadata_path.with_suffix(metadata_path.suffix + ".tmp")
     metadata_temp.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     os.replace(metadata_temp, metadata_path)
+    digest = hashlib.sha256()
+    with target.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
     return {
         "artifact_path": str(target),
         "metadata_path": str(metadata_path),
-        "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+        "sha256": digest.hexdigest(),
         "node_count": len(graph.nodes),
         "directed_edge_count": len(graph.edges),
     }
