@@ -86,13 +86,25 @@ export default function RouteMap({
           </Popup>
         </Marker>
       ))}
-      {routes.map((route, index) => route.geometry.length > 1 ? (
-        <Polyline
-          key={String(route.depot_id) + "-" + String(index)}
-          positions={route.geometry}
-          pathOptions={{ color: ROUTE_COLORS[index % ROUTE_COLORS.length], weight: 4, opacity: 0.82 }}
-        />
-      ) : null)}
+      {routes.map((route, routeIndex) => (
+        <span key={String(route.depot_id) + "-" + String(routeIndex)}>
+          {route.geometry.slice(0, -1).map((point, segmentIndex) => {
+            const isFallback = route.geometry_segments_fallback[segmentIndex] ?? false;
+            return (
+              <Polyline
+                key={String(routeIndex) + "-" + String(segmentIndex)}
+                positions={[point, route.geometry[segmentIndex + 1]]}
+                pathOptions={{
+                  color: ROUTE_COLORS[routeIndex % ROUTE_COLORS.length],
+                  weight: 4,
+                  opacity: isFallback ? 0.65 : 0.9,
+                  dashArray: isFallback ? "6 7" : undefined
+                }}
+              />
+            );
+          })}
+        </span>
+      ))}
     </MapContainer>
   );
 }
