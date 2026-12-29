@@ -383,7 +383,7 @@ export default function HomePage() {
           <div className="relative min-h-[420px] flex-1 overflow-hidden rounded-xl border border-[#d9dfd8] bg-[#e7ebe6] shadow-panel">
             <RouteMap depots={depots} customers={customers} routes={routeRows} placementMode={placementMode} onMapClick={addLocation} />
             {placementMode && <div className="pointer-events-none absolute left-1/2 top-4 z-[500] -translate-x-1/2 rounded-full border border-[#d8e2d9] bg-white/95 px-4 py-2 text-xs font-semibold text-[#315842] shadow">Click map to place {placementMode}</div>}
-            <div className="absolute bottom-4 left-4 z-[500] rounded-lg border border-[#dce2dc] bg-white/95 px-3 py-2 text-[11px] text-[#69766c] shadow-sm">Map tiles are visual only · routing uses the imported road graph</div>
+            <div className="absolute bottom-4 left-4 z-[500] rounded-lg border border-[#dce2dc] bg-white/95 px-3 py-2 text-[11px] text-[#69766c] shadow-sm">Map tiles are visual only · dashed routes indicate a straight-line fallback</div>
           </div>
 
           <div className="mt-3 rounded-xl border border-[#dfe3dc] bg-white px-4 py-3 shadow-sm">
