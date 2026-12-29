@@ -110,13 +110,11 @@ int rc_engine_load_graph(rc_engine* engine, const rc_road_node_input* nodes,
                 edge.distance_km, edge.travel_minutes, edge.estimated_cost);
         }
 
-        // Keep desktop SCC filtering during the first parity-focused migration step.
-        dsa::UniqueSet<std::shared_ptr<RoadNode>> retained;
-        for (const auto& node : indexed) retained.insert(node);
-        RouteOptimizer::retainLargestStronglyConnectedComponent(retained);
-
+        // Preserve every valid directed component. Kosaraju remains available
+        // for diagnostics, but pruning to the largest SCC would discard valid
+        // one-way roads and disconnected service areas in real OSM extracts.
         engine->road_nodes.clear();
-        for (const auto& node : retained) engine->road_nodes.emplace(node->id, node);
+        for (const auto& node : indexed) engine->road_nodes.emplace(node->id, node);
         engine->optimizer.setRoadNetworkLoaded(!engine->road_nodes.empty());
         engine->optimizer.clearCache();
         return 0;
@@ -194,15 +192,25 @@ int rc_engine_optimize(rc_engine* engine, const rc_node_input* customers,
                 visit_order.push_back(route.depot);
 
                 std::vector<double> geometry;
+                std::vector<unsigned char> fallback_segments;
                 for (size_t leg_index = 0; leg_index + 1 < visit_order.size(); ++leg_index) {
                     const Leg leg = engine->optimizer.leg(
                         visit_order[leg_index], visit_order[leg_index + 1]
                     );
-                    for (const auto& road_node : leg.path) {
-                        if (!geometry.empty()) {
+                    if (leg.path.empty()) continue;
+                    for (size_t point_index = 0; point_index < leg.path.size(); ++point_index) {
+                        const auto& road_node = leg.path[point_index];
+                        if (point_index == 0 && !geometry.empty()) {
                             const size_t last = geometry.size() - 2;
                             if (geometry[last] == road_node->lat &&
                                 geometry[last + 1] == road_node->lon) continue;
+                            geometry.push_back(road_node->lat);
+                            geometry.push_back(road_node->lon);
+                            fallback_segments.push_back(1);
+                            continue;
+                        }
+                        if (point_index > 0) {
+                            fallback_segments.push_back(leg.road_path_found ? 0 : 1);
                         }
                         geometry.push_back(road_node->lat);
                         geometry.push_back(road_node->lon);
@@ -213,11 +221,18 @@ int rc_engine_optimize(rc_engine* engine, const rc_node_input* customers,
                     result.geometry_lat_lon = new double[geometry.size()];
                     std::copy(geometry.begin(), geometry.end(), result.geometry_lat_lon);
                 }
+                result.geometry_segment_count = fallback_segments.size();
+                if (!fallback_segments.empty()) {
+                    result.geometry_segment_fallback = new unsigned char[fallback_segments.size()];
+                    std::copy(fallback_segments.begin(), fallback_segments.end(),
+                              result.geometry_segment_fallback);
+                }
             }
         } catch (...) {
             for (size_t i = 0; i < routes.size(); ++i) {
                 delete[] allocated[i].stop_ids;
                 delete[] allocated[i].geometry_lat_lon;
+                delete[] allocated[i].geometry_segment_fallback;
             }
             delete[] allocated;
             throw;
@@ -237,6 +252,7 @@ void rc_optimization_output_free(rc_optimization_output* output) {
     for (size_t i = 0; i < output->route_count; ++i) {
         delete[] output->routes[i].stop_ids;
         delete[] output->routes[i].geometry_lat_lon;
+        delete[] output->routes[i].geometry_segment_fallback;
     }
     delete[] output->routes;
     reset_output(output);
