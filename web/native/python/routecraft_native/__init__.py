@@ -49,6 +49,8 @@ class _RouteOutput(ct.Structure):
         ("fleet_tier", ct.c_int),
         ("stop_count", ct.c_size_t),
         ("stop_ids", ct.POINTER(ct.c_int)),
+        ("geometry_point_count", ct.c_size_t),
+        ("geometry_lat_lon", ct.POINTER(ct.c_double)),
         ("load", ct.c_int),
         ("distance_km", ct.c_double),
         ("travel_minutes", ct.c_double),
@@ -280,6 +282,10 @@ class NativeEngine:
                         "depot_id": route.depot_id,
                         "fleet_tier": route.fleet_tier,
                         "stop_ids": [route.stop_ids[i] for i in range(route.stop_count)],
+                        "geometry": [
+                            [route.geometry_lat_lon[i * 2], route.geometry_lat_lon[i * 2 + 1]]
+                            for i in range(route.geometry_point_count)
+                        ],
                         "load": route.load,
                         "distance_km": route.distance_km,
                         "travel_minutes": route.travel_minutes,
