@@ -41,6 +41,8 @@ def test_native_engine_optimizes_and_returns_route_metrics():
     assert routes[0]["load"] == 7
     assert routes[0]["distance_km"] > 0
     assert routes[0]["travel_minutes"] > 0
+    assert len(routes[0]["geometry"]) >= 2
+    assert routes[0]["geometry"][0] == [13.0, 80.0]
 
 
 def test_native_engine_rejects_invalid_weights():
