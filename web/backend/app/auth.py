@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +20,7 @@ from app.schemas import AuthLoginRequest, AuthRegisterRequest, AuthResponse, Use
 router = APIRouter(prefix="/auth", tags=["authentication"])
 settings = get_settings()
 password_hash = PasswordHash.recommended()
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def _issue_token(user: User) -> str:
@@ -33,7 +33,7 @@ def _issue_token(user: User) -> str:
 
 
 async def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_session),
 ) -> User:
     unauthorized = HTTPException(
@@ -41,8 +41,10 @@ async def get_current_user(
         detail="Authentication is required.",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    if credentials is None:
+        raise unauthorized
     try:
-        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=["HS256"])
+        payload = jwt.decode(credentials.credentials, settings.jwt_secret_key, algorithms=["HS256"])
         user_id = uuid.UUID(payload["sub"])
     except (jwt.InvalidTokenError, KeyError, ValueError) as exc:
         raise unauthorized from exc
