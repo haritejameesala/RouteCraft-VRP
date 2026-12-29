@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     native_library_path: str | None = None
     max_customers_per_optimization: int = 5000
     cors_origins: list[str] = ["http://localhost:3000"]
+    jwt_secret_key: str = "development-only-change-this-secret-before-deploying"
+    access_token_minutes: int = 60
 
 
 @lru_cache(maxsize=1)
