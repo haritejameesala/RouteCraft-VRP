@@ -27,9 +27,11 @@ Readiness: http://localhost:8000/api/v1/health/ready
 
 Both ingestion and optimization run in ARQ workers, not in the HTTP request
 process. The API and worker share the graph-storage volume in local Compose.
-For a multi-instance production deployment, replace this local shared-volume
-artifact path with a durable S3-compatible object-storage adapter before scaling
-workers across hosts.
+For multi-instance production deployments, configure S3_BUCKET and the
+S3-compatible endpoint/credentials. The worker uploads immutable graph artifacts
+to object storage and optimization workers materialize them into a temporary
+local file before loading the native engine. Local shared-volume storage remains
+available for development.
 
 ## Authentication
 
