@@ -147,7 +147,14 @@ async def optimize_route_job(ctx: dict, job_id: str, graph_id: str, payload: dic
                 with NativeEngine() as native:
                     native.load_graph_artifact(str(local_graph))
                     weights = payload["weights"]
-                    native.set_weights(weights["distance"], weights["time"], weights["cost"])
+                    weight_total = (
+                        weights["distance"] + weights["time"] + weights["cost"]
+                    )
+                    native.set_weights(
+                        weights["distance"] / weight_total,
+                        weights["time"] / weight_total,
+                        weights["cost"] / weight_total,
+                    )
                     customers = []
                     for item in payload["customers"]:
                         x, y = project_lon_lat(item["longitude"], item["latitude"])
