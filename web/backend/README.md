@@ -26,3 +26,18 @@ The worker materializes and checksum-verifies the graph, then launches app.solve
 This constrains and measures the solver container. Also measure combined API, worker and child-process RSS on the actual host. Do not select Render Free if the combined peak leaves less than 75–100 MiB of headroom.
 
 Use Neon PostgreSQL/PostGIS with a small connection pool. Run Alembic migrations before serving traffic. Keep optimization concurrency at one until the real Trichy graph has passed the memory benchmark.
+
+## Public-first optimization access
+
+The web workspace does not require registration or login. Public optimization
+requests are rate-limited per client IP (30 region resolutions, 20 graph lookups,
+and 5 optimization submissions per minute in the API process).
+
+Anonymous optimization creation returns a one-time access capability. The API
+stores only its SHA-256 hash and requires the original capability in the
+`X-Job-Access-Token` header to read the job result or export its CSV. Keep the
+capability in browser session storage; do not share it. Existing JWT registration,
+login, and authenticated ownership remain available for future account features.
+
+The current rate limiter is process-local. Production deployments with multiple
+API replicas must also enforce equivalent limits at the ingress/API gateway.

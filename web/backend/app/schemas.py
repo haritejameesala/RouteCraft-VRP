@@ -122,6 +122,7 @@ class JobResponse(BaseModel):
     progress: int
     graph_id: uuid.UUID | None = None
     error_message: str | None = None
+    access_token: str | None = None
 
 
 class OptimizationJobResponse(JobResponse):
