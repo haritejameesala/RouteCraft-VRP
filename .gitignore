@@ -5,3 +5,6 @@
 /a.out
 /a.out.exe
 *.dll
+.neon
+node_modules/
+.env.local

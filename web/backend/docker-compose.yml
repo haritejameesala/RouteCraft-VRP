@@ -1,5 +1,9 @@
+
 services:
+  # Optional local PostgreSQL + PostGIS.
+  # Start explicitly with: --profile local-db
   postgres:
+    profiles: ["local-db"]
     image: postgis/postgis:16-3.4
     environment:
       POSTGRES_DB: routecraft
@@ -23,7 +27,8 @@ services:
       dockerfile: web/backend/Dockerfile
     command: ["api"]
     environment:
-      DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft}
+      DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-}
       DATABASE_POOL_SIZE: 3
       DATABASE_MAX_OVERFLOW: 0
       GRAPH_STORAGE_DIR: /data/graphs
@@ -42,9 +47,6 @@ services:
       - "8000:8000"
     volumes:
       - graph_data:/data/graphs
-    depends_on:
-      postgres:
-        condition: service_healthy
 
   worker:
     build:
@@ -52,7 +54,8 @@ services:
       dockerfile: web/backend/Dockerfile
     command: ["worker"]
     environment:
-      DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft}
+      DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-}
       DATABASE_POOL_SIZE: 1
       DATABASE_MAX_OVERFLOW: 0
       GRAPH_STORAGE_DIR: /data/graphs
@@ -74,9 +77,6 @@ services:
     restart: unless-stopped
     volumes:
       - graph_data:/data/graphs
-    depends_on:
-      postgres:
-        condition: service_healthy
 
 volumes:
   postgres_data:
