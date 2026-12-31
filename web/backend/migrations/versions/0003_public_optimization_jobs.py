@@ -2,6 +2,7 @@
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 revision = "0003_public_optimization_jobs"
 down_revision = "0002_postgres_job_queue"
@@ -10,7 +11,7 @@ depends_on = None
 
 
 def upgrade():
-    op.alter_column("optimization_jobs", "user_id", existing_type=sa.Uuid(), nullable=True)
+    op.alter_column("optimization_jobs", "user_id", existing_type=postgresql.UUID(as_uuid=True), nullable=True)
     op.add_column(
         "optimization_jobs",
         sa.Column("public_access_token_hash", sa.String(length=64), nullable=True),
@@ -30,4 +31,4 @@ def downgrade():
         table_name="optimization_jobs",
     )
     op.drop_column("optimization_jobs", "public_access_token_hash")
-    op.alter_column("optimization_jobs", "user_id", existing_type=sa.Uuid(), nullable=False)
+    op.alter_column("optimization_jobs", "user_id", existing_type=postgresql.UUID(as_uuid=True), nullable=False)
