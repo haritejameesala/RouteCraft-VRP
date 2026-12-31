@@ -286,7 +286,7 @@ export default function HomePage() {
             </button>
             <div className="mt-3 flex items-start gap-2 text-xs leading-5 text-[#7c887e]">
               <Database size={14} className="mt-0.5 shrink-0" />
-              Road data is resolved automatically. New areas may require a regional PBF download and graph build.
+              No account required. Optimization runs when a prepared road graph covers your selected locations.
             </div>
           </section>
         </aside>
