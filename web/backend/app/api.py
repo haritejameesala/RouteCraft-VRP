@@ -5,11 +5,15 @@ import hashlib
 import io
 import json
 import uuid
+import hmac
+import secrets
+import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from fastapi.concurrency import run_in_threadpool
 from geoalchemy2.shape import from_shape
@@ -17,7 +21,7 @@ from shapely.geometry import box
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user
+from app.auth import get_current_user, get_optional_current_user
 from app.core.config import get_settings
 from app.db import get_session
 from app.models import IngestionJob, OptimizationJob, QueueJob, RoadGraph, User
@@ -29,6 +33,48 @@ from routecraft_ingestion.regions import GeofabrikRegionResolver
 
 router = APIRouter()
 settings = get_settings()
+
+# Process-local abuse guard. Keep limits conservative; deployments with multiple
+# API replicas should additionally enforce equivalent limits at the edge gateway.
+_rate_buckets: dict[str, deque[float]] = {}
+
+
+def _enforce_rate_limit(request: Request, scope: str, limit: int) -> None:
+    host = request.client.host if request.client else "unknown"
+    key = f"{scope}:{host}"
+    now = time.monotonic()
+    events = _rate_buckets.setdefault(key, deque())
+    while events and now - events[0] >= 60:
+        events.popleft()
+    if len(events) >= limit:
+        retry_after = max(1, int(60 - (now - events[0])))
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Please wait before trying again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    events.append(now)
+
+
+async def limit_region_resolution(request: Request) -> None:
+    _enforce_rate_limit(request, "region-resolution", 30)
+
+
+async def limit_graph_lookup(request: Request) -> None:
+    _enforce_rate_limit(request, "graph-lookup", 20)
+
+
+async def limit_optimization_creation(request: Request) -> None:
+    _enforce_rate_limit(request, "optimization-create", 5)
+
+
+def _job_access_allowed(job: OptimizationJob, user: User | None, token: str | None) -> bool:
+    if user is not None and job.user_id == user.id:
+        return True
+    if not token or not job.public_access_token_hash:
+        return False
+    supplied_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(supplied_hash, job.public_access_token_hash)
 
 
 def _coordinates(request: RegionResolveRequest) -> list[tuple[float, float]]:
@@ -77,7 +123,7 @@ async def readiness(request: Request, session: AsyncSession = Depends(get_sessio
 @router.post("/regions/resolve", response_model=RegionResolveResponse, tags=["regions"])
 async def resolve_region(
     payload: RegionResolveRequest,
-    current_user: User = Depends(get_current_user),
+    _: None = Depends(limit_region_resolution),
 ):
     try:
         selection = await run_in_threadpool(_resolve, payload)
@@ -94,7 +140,7 @@ async def ensure_graph(
     payload: EnsureGraphRequest,
     request: Request,
     session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
+    _: None = Depends(limit_graph_lookup),
 ):
     try:
         selection = await run_in_threadpool(_resolve, payload)
@@ -157,7 +203,8 @@ async def create_optimization(
     payload: OptimizationRequest,
     request: Request,
     session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User | None = Depends(get_optional_current_user),
+    _: None = Depends(limit_optimization_creation),
 ):
     graph = await session.get(RoadGraph, payload.graph_id)
     if not graph or graph.status != "ready":
@@ -165,8 +212,14 @@ async def create_optimization(
     if len(payload.customers) > settings.max_customers_per_optimization:
         raise HTTPException(status_code=413, detail="Customer count exceeds the configured limit.")
 
+    public_token = secrets.token_urlsafe(32) if current_user is None else None
+    public_token_hash = (
+        hashlib.sha256(public_token.encode("utf-8")).hexdigest()
+        if public_token is not None else None
+    )
     job = OptimizationJob(
-        user_id=current_user.id,
+        user_id=current_user.id if current_user else None,
+        public_access_token_hash=public_token_hash,
         graph_id=graph.id,
         request_payload=payload.model_dump(mode="json"),
     )
@@ -177,22 +230,18 @@ async def create_optimization(
         attempts=0, max_attempts=settings.job_max_attempts,
     ))
     await session.commit()
-    return JobResponse(id=job.id, status="queued", progress=0)
+    return JobResponse(id=job.id, status="queued", progress=0, access_token=public_token)
 
 
 @router.get("/optimizations/{job_id}", response_model=OptimizationJobResponse, tags=["optimizations"])
 async def get_optimization(
     job_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User | None = Depends(get_optional_current_user),
+    access_token: str | None = Header(default=None, alias="X-Job-Access-Token"),
 ):
-    job = await session.scalar(
-        select(OptimizationJob).where(
-            OptimizationJob.id == job_id,
-            OptimizationJob.user_id == current_user.id,
-        )
-    )
-    if not job:
+    job = await session.get(OptimizationJob, job_id)
+    if not job or not _job_access_allowed(job, current_user, access_token):
         raise HTTPException(status_code=404, detail="Optimization job not found.")
     return OptimizationJobResponse(
         id=job.id, status=job.status, progress=job.progress,
@@ -204,15 +253,11 @@ async def get_optimization(
 async def export_optimization(
     job_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User | None = Depends(get_optional_current_user),
+    access_token: str | None = Header(default=None, alias="X-Job-Access-Token"),
 ):
-    job = await session.scalar(
-        select(OptimizationJob).where(
-            OptimizationJob.id == job_id,
-            OptimizationJob.user_id == current_user.id,
-        )
-    )
-    if not job:
+    job = await session.get(OptimizationJob, job_id)
+    if not job or not _job_access_allowed(job, current_user, access_token):
         raise HTTPException(status_code=404, detail="Optimization job not found.")
     if job.status != "completed" or not job.result_json:
         raise HTTPException(status_code=409, detail="The optimization result is not ready for export.")
