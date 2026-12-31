@@ -53,14 +53,16 @@ class ArtifactStorage:
             headers = self._supabase_headers()
             headers.update({"Content-Type": "application/octet-stream", "x-upsert": "true"})
             with source.open("rb") as stream, httpx.Client(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
-                response = client.post(url, headers=headers, content=stream)
+                response = client.post(url, headers=headers, content=iter(lambda: stream.read(1024 * 1024), b""))
                 response.raise_for_status()
             return f"supabase://{bucket}/{key.lstrip('/')}"
         bucket = self.settings.s3_bucket
         if bucket:
             self._client().upload_file(str(source), bucket, key)
             return "s3://" + bucket + "/" + key.lstrip("/")
-        raise RuntimeError("Durable graph storage is not configured; refusing to persist an ephemeral local artifact.")
+        if self.settings.environment.lower() in {"production", "prod"}:
+            raise RuntimeError("Durable graph storage is not configured in production.")
+        return str(source)
 
     def materialize(self, artifact_uri: str, destination: str | Path) -> Path:
         target = Path(destination).resolve()
@@ -71,10 +73,15 @@ class ArtifactStorage:
             if not bucket or not key:
                 raise ValueError("Supabase graph artifact URI is invalid.")
             cached = self.cache_dir / Path(key).name
+            expected = Path(key).stem
             if cached.is_file():
-                if target != cached:
-                    shutil.copyfile(cached, target)
-                return target
+                actual = hashlib.sha256(cached.read_bytes()).hexdigest()
+                if len(expected) == 64 and actual != expected:
+                    cached.unlink(missing_ok=True)
+                else:
+                    if target != cached:
+                        shutil.copyfile(cached, target)
+                    return target
             # Keep only one cached artifact to bound disk use.
             for stale in self.cache_dir.iterdir():
                 if stale.is_file():
@@ -92,6 +99,11 @@ class ArtifactStorage:
                 temp.replace(cached)
             finally:
                 temp.unlink(missing_ok=True)
+            expected = Path(key).stem
+            actual = digest.hexdigest()
+            if len(expected) == 64 and actual != expected:
+                cached.unlink(missing_ok=True)
+                raise ValueError("Downloaded Supabase graph artifact failed SHA-256 verification.")
             if target != cached:
                 shutil.copyfile(cached, target)
             return target
