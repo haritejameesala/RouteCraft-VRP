@@ -73,7 +73,7 @@ class Settings(BaseSettings):
         default=0, ge=0, le=1000
     )
 
-    graph_storage_dir: Path = Path("/data/graphs")
+    graph_storage_dir: Path = Path("/tmp/routecraft")
     geofabrik_index_url: str = "https://download.geofabrik.de/index-v1.json"
 
     region_buffer_km: float = 5.0
@@ -98,6 +98,10 @@ class Settings(BaseSettings):
     )
     access_token_minutes: int = Field(default=60, ge=5, le=1440)
 
+    supabase_url: str | None = None
+    supabase_service_role_key: str | None = None
+    supabase_storage_bucket: str = "routecraft-graphs"
+
     s3_bucket: str | None = None
     s3_endpoint_url: str | None = None
     s3_region: str = "us-east-1"
@@ -114,6 +118,9 @@ class Settings(BaseSettings):
             self.database_url_unpooled = normalize_asyncpg_url(
                 self.database_url_unpooled
             )
+
+        if bool(self.supabase_url) != bool(self.supabase_service_role_key):
+            raise ValueError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured together.")
 
         # Enforce production JWT secret.
         if (

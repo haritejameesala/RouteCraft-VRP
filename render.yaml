@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: routecraft-api
+    runtime: docker
+    plan: starter
+    region: singapore
+    branch: feat/routecraft-ingestion-lifecycle
+    dockerfilePath: ./web/backend/Dockerfile
+    dockerContext: .
+    dockerCommand: combined
+    healthCheckPath: /health/live
+    disk:
+      name: routecraft-graph-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: GRAPH_STORAGE_DIR
+        value: /data/graphs
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_POOL_SIZE
+        value: '2'
+      - key: DATABASE_MAX_OVERFLOW
+        value: '0'
+      - key: CORS_ORIGINS
+        sync: false

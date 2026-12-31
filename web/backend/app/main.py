@@ -23,7 +23,7 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Job-Access-Token"],
 )
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(router, prefix="/api/v1")

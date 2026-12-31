@@ -32,17 +32,22 @@ def _issue_token(user: User) -> str:
     )
 
 
-async def get_current_user(
+async def get_optional_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_session),
-) -> User:
+) -> User | None:
+    """Return an authenticated user when a valid bearer token is supplied.
+
+    Missing credentials are allowed for public-first workflows. Invalid supplied
+    credentials are rejected rather than silently downgraded to anonymous access.
+    """
+    if credentials is None:
+        return None
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Authentication is required.",
+        detail="Invalid or expired authentication token.",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    if credentials is None:
-        raise unauthorized
     try:
         payload = jwt.decode(credentials.credentials, settings.jwt_secret_key, algorithms=["HS256"])
         user_id = uuid.UUID(payload["sub"])
@@ -52,6 +57,20 @@ async def get_current_user(
     user = await session.get(User, user_id)
     if user is None:
         raise unauthorized
+    return user
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    user = await get_optional_current_user(credentials, session)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user
 
 
