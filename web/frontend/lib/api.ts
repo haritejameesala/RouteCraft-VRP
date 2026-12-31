@@ -36,7 +36,7 @@ export type JobStatus = {
 };
 
 export async function ensureGraph(locations: Location[]) {
-  return request<{ status: string; graph_id?: string | null; job_id?: string | null; reused: boolean }>(
+  const result = await request<{ status: string; graph_id?: string | null; job_id?: string | null; access_token?: string | null; reused: boolean }>(
     "/graphs/ensure",
     {
       method: "POST",
@@ -46,10 +46,15 @@ export async function ensureGraph(locations: Location[]) {
       })
     }
   );
+  if (result.job_id && result.access_token && typeof window !== "undefined") {
+    window.sessionStorage.setItem("routecraft_ingest_" + result.job_id, result.access_token);
+  }
+  return result;
 }
 
 export function getIngestionJob(jobId: string) {
-  return request<JobStatus>("/jobs/" + jobId);
+  const token = typeof window !== "undefined" ? window.sessionStorage.getItem("routecraft_ingest_" + jobId) : null;
+  return request<JobStatus>("/jobs/" + jobId, undefined, token ? { "X-Job-Access-Token": token } : {});
 }
 
 export async function createOptimization(input: {
