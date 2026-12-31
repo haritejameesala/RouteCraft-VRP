@@ -17,29 +17,15 @@ services:
       timeout: 5s
       retries: 20
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    command: ["redis-server", "--maxmemory", "192mb", "--maxmemory-policy", "noeviction"]
-    mem_limit: 256m
-    cpus: 0.5
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
   api:
     build:
       context: ../..
       dockerfile: web/backend/Dockerfile
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    command: ["api"]
     environment:
       DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
       DATABASE_POOL_SIZE: 3
       DATABASE_MAX_OVERFLOW: 0
-      REDIS_URL: redis://redis:6379/0
       GRAPH_STORAGE_DIR: /data/graphs
       ENVIRONMENT: development
       JWT_SECRET_KEY: local-compose-change-this-secret-before-deploying
@@ -59,69 +45,37 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
 
-  ingestion-worker:
+  worker:
     build:
       context: ../..
       dockerfile: web/backend/Dockerfile
-    command: arq app.worker.IngestionWorkerSettings
+    command: ["worker"]
     environment:
       DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
       DATABASE_POOL_SIZE: 1
       DATABASE_MAX_OVERFLOW: 0
-      REDIS_URL: redis://redis:6379/0
       GRAPH_STORAGE_DIR: /data/graphs
       ENVIRONMENT: development
       JWT_SECRET_KEY: local-compose-change-this-secret-before-deploying
-      INGESTION_WORKER_MAX_JOBS: 1
+      JOB_POLL_MIN_SECONDS: 1
+      JOB_POLL_MAX_SECONDS: 10
+      JOB_LEASE_SECONDS: 900
+      JOB_MAX_ATTEMPTS: 2
+      OPTIMIZATION_TIMEOUT_SECONDS: 600
       S3_BUCKET: ${S3_BUCKET:-}
       S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
-    mem_limit: 4g
-    cpus: 2.0
-    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
     restart: unless-stopped
     volumes:
       - graph_data:/data/graphs
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  optimization-worker:
-    build:
-      context: ../..
-      dockerfile: web/backend/Dockerfile
-    command: arq app.worker.OptimizationWorkerSettings
-    environment:
-      DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft
-      DATABASE_POOL_SIZE: 1
-      DATABASE_MAX_OVERFLOW: 0
-      REDIS_URL: redis://redis:6379/0
-      GRAPH_STORAGE_DIR: /data/graphs
-      ENVIRONMENT: development
-      JWT_SECRET_KEY: local-compose-change-this-secret-before-deploying
-      OPTIMIZATION_WORKER_MAX_JOBS: 1
-      S3_BUCKET: ${S3_BUCKET:-}
-      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
-      S3_REGION: ${S3_REGION:-us-east-1}
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
-    mem_limit: 2g
-    cpus: 1.5
-    pids_limit: 256
-    restart: unless-stopped
-    volumes:
-      - graph_data:/data/graphs
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
 
 volumes:

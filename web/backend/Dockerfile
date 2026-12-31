@@ -17,7 +17,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     ROUTECRAFT_NATIVE_LIBRARY=/usr/local/lib/libroutecraft.so
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    osmium-tool libstdc++6 \
+    osmium-tool libstdc++6 time \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -30,5 +30,8 @@ RUN python -m pip install --no-cache-dir -r /app/web/backend/requirements.txt \
     && python -m pip install --no-cache-dir -e /app/web/ingestion -e /app/web/native/python
 
 WORKDIR /app/web/backend
+COPY web/backend/entrypoint.sh /usr/local/bin/routecraft-entrypoint
+RUN chmod +x /usr/local/bin/routecraft-entrypoint
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+ENTRYPOINT ["/usr/local/bin/routecraft-entrypoint"]
+CMD ["api"]

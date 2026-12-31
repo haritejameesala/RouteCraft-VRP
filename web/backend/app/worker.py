@@ -2,247 +2,168 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import shutil
+import json
+import logging
+import os
+import socket
+import sys
 import tempfile
 import uuid
 from pathlib import Path
 
-from arq.connections import RedisSettings
-from geoalchemy2.shape import from_shape
-from shapely.geometry import box
-from sqlalchemy import select
-
+from sqlalchemy import text
 from app.core.config import get_settings
 from app.db import SessionLocal, engine
-from app.models import IngestionJob, OptimizationJob, RoadGraph
+from app.models import OptimizationJob, QueueJob, RoadGraph
 from app.storage import ArtifactStorage
-from routecraft_ingestion.pipeline import ingest_selection, save_graph_artifact
-from routecraft_ingestion.regions import BoundingBox, RegionExtract, RegionSelection
-from routecraft_native import NativeEngine
-from routecraft_ingestion.graph_builder import project_lon_lat
 
 settings = get_settings()
+logger = logging.getLogger("routecraft.worker")
+WORKER_ID = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
+RECOVER_SQL = text("""
+WITH expired AS (
+  UPDATE queue_jobs
+  SET status = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
+      available_at = now(), locked_by = NULL, lease_expires_at = NULL,
+      last_error = COALESCE(last_error, 'Worker lease expired before completion.'),
+      updated_at = now()
+  WHERE job_type = 'optimize' AND status = 'processing' AND lease_expires_at < now()
+  RETURNING job_id, status, last_error
+)
+UPDATE optimization_jobs AS j
+SET status = CASE WHEN expired.status = 'failed' THEN 'failed' ELSE 'queued' END,
+    progress = CASE WHEN expired.status = 'failed' THEN 100 ELSE 0 END,
+    error_message = CASE WHEN expired.status = 'failed' THEN expired.last_error ELSE NULL END,
+    updated_at = now()
+FROM expired WHERE j.id = expired.job_id
+""")
 
-def _restore_selection(payload: dict) -> RegionSelection:
-    return RegionSelection(
-        requested_bbox=BoundingBox(**payload["requested_bbox"]),
-        extracts=tuple(RegionExtract(**item) for item in payload["extracts"]),
-    )
+CLAIM_SQL = text("""
+WITH candidate AS (
+  SELECT id FROM queue_jobs
+  WHERE job_type = 'optimize' AND status = 'queued' AND available_at <= now()
+  ORDER BY created_at, id
+  LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE queue_jobs q
+SET status='processing', attempts=q.attempts+1, locked_by=:worker_id,
+    lease_expires_at=now() + (:lease_seconds * interval '1 second'), updated_at=now()
+FROM candidate WHERE q.id=candidate.id
+RETURNING q.id, q.job_id, q.attempts, q.max_attempts
+""")
 
-
-async def ingest_region_job(ctx: dict, job_id: str, payload: dict) -> None:
-    job_uuid = uuid.UUID(job_id)
+async def claim_job():
     async with SessionLocal() as session:
-        job = await session.get(IngestionJob, job_uuid)
+        await session.execute(RECOVER_SQL)
+        row = (await session.execute(CLAIM_SQL, {
+            "worker_id": WORKER_ID,
+            "lease_seconds": max(settings.job_lease_seconds, settings.optimization_timeout_seconds + 120),
+        })).mappings().first()
+        await session.commit()
+        return dict(row) if row else None
+
+async def execute_job(item: dict):
+    job_id = uuid.UUID(str(item["job_id"]))
+    async with SessionLocal() as session:
+        job = await session.get(OptimizationJob, job_id)
         if not job:
+            await session.execute(text("UPDATE queue_jobs SET status='failed', last_error='Missing optimization row', locked_by=NULL, lease_expires_at=NULL WHERE id=:id"), {"id": item["id"]})
+            await session.commit()
             return
-        job.status = "processing"
-        job.progress = 5
+        graph = await session.get(RoadGraph, job.graph_id)
+        if not graph or graph.status != "ready":
+            job.status, job.progress, job.error_message = "failed", 100, "Selected road graph is unavailable."
+            await session.execute(text("UPDATE queue_jobs SET status='failed', last_error=:e, locked_by=NULL, lease_expires_at=NULL WHERE id=:id"), {"id": item["id"], "e": job.error_message})
+            await session.commit()
+            return
+        job.status, job.progress = "processing", 10
+        graph_path, checksum, schema_version = graph.artifact_path, graph.artifact_sha256, graph.graph_schema_version
+        payload = job.request_payload
         await session.commit()
 
-    work_dir: Path | None = None
-    artifact_path: Path | None = None
-    artifact_uri: str | None = None
-    metadata_path: Path | None = None
-    storage = ArtifactStorage(settings)
     try:
-        selection = _restore_selection(payload)
-        work_dir = settings.graph_storage_dir / "work" / job_id
-        graph, metadata = await asyncio.to_thread(
-            ingest_selection,
-            selection,
-            work_dir,
-            max_download_bytes=settings.max_ingestion_download_bytes,
-            command_timeout_seconds=settings.ingestion_timeout_seconds,
-        )
-        artifact_path = settings.graph_storage_dir / "artifacts" / f"{job_id}.npz"
-        artifact = await asyncio.to_thread(save_graph_artifact, graph, metadata, artifact_path)
-        metadata_path = Path(artifact["metadata_path"])
-        artifact_uri = await asyncio.to_thread(
-            storage.persist, artifact_path, "graphs/" + job_id + ".npz"
-        )
-        if artifact_uri.startswith("s3://"):
-            artifact_path.unlink(missing_ok=True)
-            metadata_path.unlink(missing_ok=True)
-        await asyncio.to_thread(shutil.rmtree, work_dir, True)
-        coverage = from_shape(
-            box(
-                selection.requested_bbox.min_lon,
-                selection.requested_bbox.min_lat,
-                selection.requested_bbox.max_lon,
-                selection.requested_bbox.max_lat,
-            ), srid=4326,
-        )
-        async with SessionLocal() as session:
-            job = await session.get(IngestionJob, job_uuid)
-            if not job:
-                return
-            road_graph = RoadGraph(
-                status="ready",
-                source_provider="Geofabrik",
-                region_ids=sorted(item.region_id for item in selection.extracts),
-                coverage=coverage,
-                artifact_path=artifact_uri,
-                artifact_sha256=artifact["sha256"],
-                graph_schema_version=1,
-                node_count=artifact["node_count"],
-                directed_edge_count=artifact["directed_edge_count"],
-                metadata_json=metadata,
+        if schema_version != 1:
+            raise ValueError("Unsupported road graph schema version.")
+        with tempfile.TemporaryDirectory(prefix="routecraft-solver-") as directory:
+            graph_file = Path(directory) / "graph.npz"
+            payload_file = Path(directory) / "payload.json"
+            result_file = Path(directory) / "result.json"
+            local_graph = await asyncio.to_thread(ArtifactStorage(settings).materialize, graph_path, graph_file)
+            digest_state = hashlib.sha256()
+            with local_graph.open('rb') as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                    digest_state.update(chunk)
+            digest = digest_state.hexdigest()
+            if digest != checksum:
+                raise ValueError("Road graph artifact checksum verification failed.")
+            payload_file.write_text(json.dumps(payload), encoding="utf-8")
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "app.solver_process",
+                "--graph", str(local_graph), "--payload", str(payload_file), "--output", str(result_file),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             )
-            session.add(road_graph)
-            await session.flush()
-            job.status = "completed"
-            job.progress = 100
-            job.graph_id = road_graph.id
+            try:
+                _, stderr = await asyncio.wait_for(process.communicate(), timeout=settings.optimization_timeout_seconds)
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.communicate()
+                raise TimeoutError("Native solver exceeded its configured timeout.")
+            if process.returncode != 0:
+                raise RuntimeError(stderr.decode("utf-8", errors="replace")[-4000:])
+            if not result_file.exists():
+                raise RuntimeError("Solver exited without producing a result.")
+            result = json.loads(result_file.read_text(encoding="utf-8"))
+
+        async with SessionLocal() as session:
+            ownership = await session.execute(text(
+                "UPDATE queue_jobs SET status='completed', locked_by=NULL, lease_expires_at=NULL, "
+                "last_error=NULL, updated_at=now() WHERE id=:id AND locked_by=:worker RETURNING id"
+            ), {"id": item["id"], "worker": WORKER_ID})
+            if ownership.scalar_one_or_none() is not None:
+                job = await session.get(OptimizationJob, job_id)
+                if job:
+                    job.status, job.progress, job.result_json, job.error_message = "completed", 100, result, None
             await session.commit()
     except Exception as exc:
-        if work_dir is not None:
-            await asyncio.to_thread(shutil.rmtree, work_dir, True)
-        if artifact_uri is not None:
-            await asyncio.to_thread(storage.delete, artifact_uri)
-        elif artifact_path is not None:
-            artifact_path.unlink(missing_ok=True)
-        if metadata_path is not None:
-            metadata_path.unlink(missing_ok=True)
+        error = str(exc)[:2000]
+        retry = int(item["attempts"]) < int(item["max_attempts"])
         async with SessionLocal() as session:
-            job = await session.get(IngestionJob, job_uuid)
-            if job:
-                job.status = "failed"
-                job.progress = 100
-                job.error_message = str(exc)[:2000]
-                await session.commit()
-        raise
+            ownership = await session.execute(text("""
+              UPDATE queue_jobs SET status=:status, available_at=now() + (:delay * interval '1 second'),
+                locked_by=NULL, lease_expires_at=NULL, last_error=:error, updated_at=now()
+              WHERE id=:id AND locked_by=:worker RETURNING id
+            """), {"status": "queued" if retry else "failed", "delay": min(30, 2 ** int(item["attempts"])), "error": error, "id": item["id"], "worker": WORKER_ID})
+            if ownership.scalar_one_or_none() is not None:
+                job = await session.get(OptimizationJob, job_id)
+                if job:
+                    job.status = "queued" if retry else "failed"
+                    job.progress = 0 if retry else 100
+                    job.error_message = None if retry else error
+            await session.commit()
+        logger.exception("Optimization job %s failed; retry=%s", job_id, retry)
 
-
-async def optimize_route_job(ctx: dict, job_id: str, graph_id: str, payload: dict) -> None:
-    job_uuid = uuid.UUID(job_id)
-    graph_uuid = uuid.UUID(graph_id)
-    async with SessionLocal() as session:
-        job = await session.get(OptimizationJob, job_uuid)
-        graph = await session.get(RoadGraph, graph_uuid)
-        if not job or not graph or graph.status != "ready":
-            return
-        job.status = "processing"
-        job.progress = 10
-        artifact_path = graph.artifact_path
-        artifact_sha256 = graph.artifact_sha256
-        graph_schema_version = graph.graph_schema_version
-        await session.commit()
-
+async def run_worker():
+    delay = settings.job_poll_min_seconds
+    logger.info("Worker %s started; claiming optimize jobs only", WORKER_ID)
     try:
-        def run_native() -> list[dict]:
-            if graph_schema_version != 1:
-                raise ValueError("The selected road graph schema version is not supported.")
-            with tempfile.TemporaryDirectory(prefix="routecraft-graph-") as temp_dir:
-                local_graph = ArtifactStorage(settings).materialize(
-                    artifact_path, Path(temp_dir) / "graph.npz"
-                )
-                digest = hashlib.sha256()
-                with local_graph.open("rb") as stream:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                if digest.hexdigest() != artifact_sha256:
-                    raise ValueError("Road graph artifact checksum verification failed.")
-                with NativeEngine() as native:
-                    native.load_graph_artifact(str(local_graph))
-                    weights = payload["weights"]
-                    weight_total = (
-                        weights["distance"] + weights["time"] + weights["cost"]
-                    )
-                    native.set_weights(
-                        weights["distance"] / weight_total,
-                        weights["time"] / weight_total,
-                        weights["cost"] / weight_total,
-                    )
-                    customers = []
-                    for item in payload["customers"]:
-                        x, y = project_lon_lat(item["longitude"], item["latitude"])
-                        customers.append({
-                            "id": item["id"], "name": item["name"],
-                            "x": x, "y": y, "demand": item["demand"],
-                        })
-                    depots = []
-                    for item in payload["depots"]:
-                        x, y = project_lon_lat(item["longitude"], item["latitude"])
-                        depots.append({
-                            "id": item["id"], "name": item["name"],
-                            "x": x, "y": y,
-                            "dedicated_vehicles": item["dedicated_vehicles"],
-                            "max_adhoc_vehicles": item["max_adhoc_vehicles"],
-                        })
-                    from app.services.multi_depot_planner import MultiDepotPlanner
-                    planner = MultiDepotPlanner(native)
-                    return planner.optimize(
-                        customers,
-                        depots,
-                        capacity=payload["fleet"]["vehicle_capacity"],
-                        use_savings=payload["algorithm"] == "savings",
-                    )
+        while True:
+            try:
+                item = await claim_job()
+                if item:
+                    delay = settings.job_poll_min_seconds
+                    await execute_job(item)
+                else:
+                    await asyncio.sleep(delay)
+                    delay = min(settings.job_poll_max_seconds, max(settings.job_poll_min_seconds, delay * 1.7))
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Queue polling failed")
+                await asyncio.sleep(min(settings.job_poll_max_seconds, max(delay, 2)))
+    finally:
+        await engine.dispose()
 
-        routes = await asyncio.to_thread(run_native)
-        coordinates_by_id = {
-            item["id"]: [item["latitude"], item["longitude"]]
-            for item in payload["customers"] + payload["depots"]
-        }
-        for route in routes:
-            if not route["geometry"]:
-                depot_coordinate = coordinates_by_id[route["depot_id"]]
-                route["geometry"] = (
-                    [depot_coordinate]
-                    + [coordinates_by_id[customer_id] for customer_id in route["stop_ids"]]
-                    + [depot_coordinate]
-                )
-                route["geometry_segments_fallback"] = [
-                    True for _ in range(len(route["geometry"]) - 1)
-                ]
-        result = {
-            "routes": routes,
-            "route_count": len(routes),
-            "served_customers": sum(len(route["stop_ids"]) for route in routes),
-            "total_distance_km": sum(route["distance_km"] for route in routes),
-            "total_estimated_minutes": sum(route["travel_minutes"] for route in routes),
-            "total_estimated_cost": sum(route["estimated_cost"] for route in routes),
-            "has_virtual_routes": any(route["fleet_tier"] == 2 for route in routes),
-            "metrics_are_estimates": True,
-        }
-        async with SessionLocal() as session:
-            job = await session.get(OptimizationJob, job_uuid)
-            if job:
-                job.status = "completed"
-                job.progress = 100
-                job.result_json = result
-                await session.commit()
-    except Exception as exc:
-        async with SessionLocal() as session:
-            job = await session.get(OptimizationJob, job_uuid)
-            if job:
-                job.status = "failed"
-                job.progress = 100
-                job.error_message = str(exc)[:2000]
-                await session.commit()
-        raise
-
-
-async def shutdown_worker(ctx: dict) -> None:
-    await engine.dispose()
-
-
-class IngestionWorkerSettings:
-    functions = [ingest_region_job]
-    redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    queue_name = settings.ingestion_queue_name
-    max_jobs = settings.ingestion_worker_max_jobs
-    job_timeout = settings.ingestion_timeout_seconds + 300
-    keep_result = 3600
-    on_shutdown = shutdown_worker
-
-
-class OptimizationWorkerSettings:
-    functions = [optimize_route_job]
-    redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    queue_name = settings.optimization_queue_name
-    max_jobs = settings.optimization_worker_max_jobs
-    job_timeout = settings.optimization_timeout_seconds
-    keep_result = 3600
-    on_shutdown = shutdown_worker
+if __name__ == "__main__":
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+    asyncio.run(run_worker())

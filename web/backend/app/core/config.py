@@ -16,7 +16,6 @@ class Settings(BaseSettings):
     database_pool_timeout_seconds: int = Field(default=30, ge=1, le=120)
     database_pool_recycle_seconds: int = Field(default=1800, ge=60, le=86400)
     database_statement_cache_size: int = Field(default=100, ge=0, le=1000)
-    redis_url: str = "redis://localhost:6379/0"
     graph_storage_dir: Path = Path("/data/graphs")
     geofabrik_index_url: str = "https://download.geofabrik.de/index-v1.json"
     region_buffer_km: float = 5.0
@@ -24,10 +23,10 @@ class Settings(BaseSettings):
     max_ingestion_download_bytes: int = 8 * 1024**3
     ingestion_timeout_seconds: int = 1800
     optimization_timeout_seconds: int = 600
-    ingestion_queue_name: str = "routecraft:ingestion"
-    optimization_queue_name: str = "routecraft:optimization"
-    ingestion_worker_max_jobs: int = Field(default=1, ge=1, le=2)
-    optimization_worker_max_jobs: int = Field(default=1, ge=1, le=4)
+    job_poll_min_seconds: float = Field(default=1.0, ge=0.1, le=30)
+    job_poll_max_seconds: float = Field(default=10.0, ge=1, le=120)
+    job_lease_seconds: int = Field(default=900, ge=60, le=7200)
+    job_max_attempts: int = Field(default=2, ge=1, le=5)
     native_library_path: str | None = None
     max_customers_per_optimization: int = 5000
     cors_origins: list[str] = ["http://localhost:3000"]

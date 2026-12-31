@@ -1,7 +1,5 @@
 from contextlib import asynccontextmanager
 
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -15,9 +13,7 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
     yield
-    await app.state.redis.aclose()
     await engine.dispose()
 
 

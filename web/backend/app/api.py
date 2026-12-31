@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user
 from app.core.config import get_settings
 from app.db import get_session
-from app.models import IngestionJob, OptimizationJob, RoadGraph, User
+from app.models import IngestionJob, OptimizationJob, QueueJob, RoadGraph, User
 from app.schemas import (
     EnsureGraphRequest, EnsureGraphResponse, JobResponse, OptimizationJobResponse,
     OptimizationRequest, RegionResolveRequest, RegionResolveResponse,
@@ -69,10 +69,9 @@ def _bbox_polygon(bbox: dict):
 async def readiness(request: Request, session: AsyncSession = Depends(get_session)):
     try:
         await session.execute(select(1))
-        await request.app.state.redis.ping()
     except Exception as exc:
-        raise HTTPException(status_code=503, detail="A required dependency is unavailable.") from exc
-    return {"status": "ready", "database": "connected", "redis": "connected"}
+        raise HTTPException(status_code=503, detail="Database is unavailable.") from exc
+    return {"status": "ready", "database": "connected", "queue": "postgresql"}
 
 
 @router.post("/regions/resolve", response_model=RegionResolveResponse, tags=["regions"])
@@ -129,40 +128,10 @@ async def ensure_graph(
     if existing_graph:
         return EnsureGraphResponse(status="ready", graph_id=existing_graph.id, reused=True)
 
-    job = await session.scalar(
-        select(IngestionJob).where(
-            IngestionJob.request_hash == request_hash,
-            IngestionJob.user_id == current_user.id,
-        )
+    raise HTTPException(
+        status_code=503,
+        detail="The fixed-region graph is not installed yet. Online ingestion is disabled in the demo deployment.",
     )
-    if job and job.status in {"queued", "processing"}:
-        return EnsureGraphResponse(status=job.status, job_id=job.id)
-    if job:
-        job.status = "queued"
-        job.progress = 0
-        job.error_message = None
-        job.request_payload = selection_data
-    else:
-        job = IngestionJob(
-            user_id=current_user.id,
-            request_hash=request_hash,
-            request_payload=selection_data,
-        )
-        session.add(job)
-    await session.commit()
-
-    try:
-        await request.app.state.redis.enqueue_job(
-            "ingest_region_job", str(job.id), selection_data,
-            _job_id=f"routecraft-ingest-{job.id}-{uuid.uuid4()}",
-            _queue_name=settings.ingestion_queue_name,
-        )
-    except Exception as exc:
-        job.status = "failed"
-        job.error_message = "Could not enqueue the ingestion job."
-        await session.commit()
-        raise HTTPException(status_code=503, detail="Ingestion queue is unavailable.") from exc
-    return EnsureGraphResponse(status="queued", job_id=job.id)
 
 
 @router.get("/jobs/{job_id}", response_model=JobResponse, tags=["jobs"])
@@ -202,18 +171,12 @@ async def create_optimization(
         request_payload=payload.model_dump(mode="json"),
     )
     session.add(job)
+    await session.flush()
+    session.add(QueueJob(
+        job_type="optimize", job_id=job.id, status="queued",
+        attempts=0, max_attempts=settings.job_max_attempts,
+    ))
     await session.commit()
-    try:
-        await request.app.state.redis.enqueue_job(
-            "optimize_route_job", str(job.id), str(graph.id), payload.model_dump(mode="json"),
-            _job_id=f"routecraft-optimize-{job.id}",
-            _queue_name=settings.optimization_queue_name,
-        )
-    except Exception as exc:
-        job.status = "failed"
-        job.error_message = "Could not enqueue the optimization job."
-        await session.commit()
-        raise HTTPException(status_code=503, detail="Optimization queue is unavailable.") from exc
     return JobResponse(id=job.id, status="queued", progress=0)
 
 
