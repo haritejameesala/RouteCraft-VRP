@@ -8,17 +8,18 @@ function authHeaders(): Record<string, string> {
   return token ? { Authorization: "Bearer " + token } : {};
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+function jobHeaders(jobId: string): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  const token = window.sessionStorage.getItem("routecraft_job_" + jobId);
+  return token ? { "X-Job-Access-Token": token } : {};
+}
+
+async function request<T>(path: string, init?: RequestInit, extraHeaders?: Record<string, string>): Promise<T> {
   const headers = new Headers(init?.headers);
-  headers.set("Content-Type", "application/json");
-  for (const [name, value] of Object.entries(authHeaders())) {
-    headers.set(name, value);
-  }
-  const response = await fetch(API_BASE + path, {
-    ...init,
-    headers,
-    cache: "no-store"
-  });
+  if (init?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  for (const [name, value] of Object.entries(authHeaders())) headers.set(name, value);
+  for (const [name, value] of Object.entries(extraHeaders ?? {})) headers.set(name, value);
+  const response = await fetch(API_BASE + path, { ...init, headers, cache: "no-store" });
   if (!response.ok) {
     let detail = "Request failed (" + response.status + ")";
     try {
@@ -32,36 +33,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export type AuthResponse = {
-  access_token: string;
-  token_type: string;
-  user: { id: string; email: string };
-};
-
-export function login(email: string, password: string) {
-  return request<AuthResponse>("/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ email, password })
-  });
-}
-
-export function register(email: string, password: string) {
-  return request<AuthResponse>("/auth/register", {
-    method: "POST",
-    body: JSON.stringify({ email, password })
-  });
-}
-
-export function getCurrentUser() {
-  return request<{ id: string; email: string }>("/auth/me");
-}
-
 export type JobStatus = {
   id: string;
   status: "queued" | "processing" | "completed" | "failed";
   progress: number;
   graph_id?: string | null;
   error_message?: string | null;
+  access_token?: string | null;
 };
 
 export async function ensureGraph(locations: Location[]) {
@@ -89,7 +67,7 @@ export async function createOptimization(input: {
   weights: { distance: number; time: number; cost: number };
   algorithm: "savings" | "nearest_neighbor";
 }) {
-  return request<JobStatus>("/optimizations", {
+  const job = await request<JobStatus>("/optimizations", {
     method: "POST",
     body: JSON.stringify({
       graph_id: input.graph_id,
@@ -100,16 +78,23 @@ export async function createOptimization(input: {
       algorithm: input.algorithm
     })
   });
+  if (job.access_token && typeof window !== "undefined") {
+    window.sessionStorage.setItem("routecraft_job_" + job.id, job.access_token);
+  }
+  return job;
 }
 
 export function getOptimization(jobId: string) {
-  return request<JobStatus & { result?: OptimizationResult | null }>("/optimizations/" + jobId);
+  return request<JobStatus & { result?: OptimizationResult | null }>(
+    "/optimizations/" + jobId,
+    undefined,
+    jobHeaders(jobId)
+  );
 }
-
 
 export async function exportOptimization(jobId: string): Promise<Blob> {
   const response = await fetch(API_BASE + "/optimizations/" + jobId + "/export", {
-    headers: authHeaders(),
+    headers: { ...authHeaders(), ...jobHeaders(jobId) },
     cache: "no-store"
   });
   if (!response.ok) {
