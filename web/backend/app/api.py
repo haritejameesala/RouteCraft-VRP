@@ -174,18 +174,6 @@ async def ensure_graph(
     if existing_graph:
         return EnsureGraphResponse(status="ready", graph_id=existing_graph.id, reused=True)
 
-    # Reuse an in-flight ingestion for this exact selection. The advisory lock
-    # above makes this check-and-create operation atomic across API instances.
-    active_job = await session.scalar(
-        select(IngestionJob)
-        .where(IngestionJob.request_hash == request_hash)
-        .where(IngestionJob.status.in_(["queued", "processing"]))
-        .order_by(IngestionJob.created_at.desc())
-        .limit(1)
-    )
-    if active_job:
-        return EnsureGraphResponse(status=active_job.status, job_id=active_job.id)
-
     public_token = secrets.token_urlsafe(32)
     job = IngestionJob(
         user_id=None,
