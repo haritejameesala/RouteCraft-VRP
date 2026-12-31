@@ -32,10 +32,27 @@ WITH expired AS (
       available_at = now(), locked_by = NULL, lease_expires_at = NULL,
       last_error = COALESCE(last_error, 'Worker lease expired before completion.'),
       updated_at = now()
-  WHERE job_type IN ('optimize', 'ingest') AND status = 'processing' AND lease_expires_at < now()
+  WHERE job_type = 'optimize' AND status = 'processing' AND lease_expires_at < now()
   RETURNING job_id, status, last_error
 )
 UPDATE optimization_jobs AS j
+SET status = CASE WHEN expired.status = 'failed' THEN 'failed' ELSE 'queued' END,
+    progress = CASE WHEN expired.status = 'failed' THEN 100 ELSE 0 END,
+    error_message = CASE WHEN expired.status = 'failed' THEN expired.last_error ELSE NULL END,
+    updated_at = now()
+FROM expired WHERE j.id = expired.job_id
+""")
+
+RECOVER_INGEST_SQL = text("""
+WITH expired AS (
+  UPDATE queue_jobs
+  SET status = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
+      available_at = now(), locked_by = NULL, lease_expires_at = NULL,
+      last_error = COALESCE(last_error, 'Worker lease expired before completion.'), updated_at = now()
+  WHERE job_type = 'ingest' AND status = 'processing' AND lease_expires_at < now()
+  RETURNING job_id, status, last_error
+)
+UPDATE ingestion_jobs AS j
 SET status = CASE WHEN expired.status = 'failed' THEN 'failed' ELSE 'queued' END,
     progress = CASE WHEN expired.status = 'failed' THEN 100 ELSE 0 END,
     error_message = CASE WHEN expired.status = 'failed' THEN expired.last_error ELSE NULL END,
@@ -60,6 +77,7 @@ RETURNING q.id, q.job_id, q.job_type, q.attempts, q.max_attempts
 async def claim_job():
     async with SessionLocal() as session:
         await session.execute(RECOVER_SQL)
+        await session.execute(RECOVER_INGEST_SQL)
         row = (await session.execute(CLAIM_SQL, {
             "worker_id": WORKER_ID,
             "lease_seconds": max(settings.job_lease_seconds, settings.optimization_timeout_seconds + 120),
