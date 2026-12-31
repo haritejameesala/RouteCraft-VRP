@@ -34,6 +34,12 @@ jobs:
         run: ctest --test-dir /tmp/routecraft-native --output-on-failure
       - name: Install backend and ingestion dependencies
         run: python -m pip install -r web/backend/requirements.txt -e web/ingestion -e web/native/python pytest
+      - name: Apply backend migrations
+        working-directory: web/backend
+        env:
+          ENVIRONMENT: test
+          DATABASE_URL: postgresql+asyncpg://routecraft:routecraft@127.0.0.1:5432/routecraft
+        run: alembic upgrade head
       - name: Run backend tests
         working-directory: web/backend
         env:
