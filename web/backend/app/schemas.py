@@ -55,6 +55,7 @@ class EnsureGraphResponse(BaseModel):
     status: str
     graph_id: uuid.UUID | None = None
     job_id: uuid.UUID | None = None
+    access_token: str | None = None
     reused: bool = False
 
 
