@@ -174,25 +174,53 @@ async def ensure_graph(
     if existing_graph:
         return EnsureGraphResponse(status="ready", graph_id=existing_graph.id, reused=True)
 
-    raise HTTPException(
-        status_code=503,
-        detail="The fixed-region graph is not installed yet. Online ingestion is disabled in the demo deployment.",
+    # Reuse an in-flight ingestion for this exact selection. The advisory lock
+    # above makes this check-and-create operation atomic across API instances.
+    active_job = await session.scalar(
+        select(IngestionJob)
+        .where(IngestionJob.request_hash == request_hash)
+        .where(IngestionJob.status.in_(["queued", "processing"]))
+        .order_by(IngestionJob.created_at.desc())
+        .limit(1)
     )
+    if active_job:
+        return EnsureGraphResponse(status=active_job.status, job_id=active_job.id)
+
+    public_token = secrets.token_urlsafe(32)
+    job = IngestionJob(
+        user_id=None,
+        public_access_token_hash=hashlib.sha256(public_token.encode("utf-8")).hexdigest(),
+        request_hash=request_hash,
+        request_payload=selection_data,
+        status="queued",
+        progress=0,
+    )
+    session.add(job)
+    await session.flush()
+    session.add(QueueJob(
+        job_type="ingest", job_id=job.id, status="queued",
+        attempts=0, max_attempts=settings.job_max_attempts,
+    ))
+    await session.commit()
+    return EnsureGraphResponse(status="queued", job_id=job.id, access_token=public_token)
 
 
 @router.get("/jobs/{job_id}", response_model=JobResponse, tags=["jobs"])
 async def get_ingestion_job(
     job_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User | None = Depends(get_optional_current_user),
+    access_token: str | None = Header(default=None, alias="X-Job-Access-Token"),
 ):
-    job = await session.scalar(
-        select(IngestionJob).where(
-            IngestionJob.id == job_id,
-            IngestionJob.user_id == current_user.id,
+    job = await session.get(IngestionJob, job_id)
+    owned = current_user is not None and job is not None and job.user_id == current_user.id
+    token_ok = False
+    if job is not None and access_token and job.public_access_token_hash:
+        token_ok = hmac.compare_digest(
+            hashlib.sha256(access_token.encode("utf-8")).hexdigest(),
+            job.public_access_token_hash,
         )
-    )
-    if not job:
+    if not job or not (owned or token_ok):
         raise HTTPException(status_code=404, detail="Ingestion job not found.")
     return JobResponse(id=job.id, status=job.status, progress=job.progress,
                        graph_id=job.graph_id, error_message=job.error_message)
