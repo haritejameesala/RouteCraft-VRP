@@ -80,7 +80,7 @@ async def claim_job():
         await session.execute(RECOVER_INGEST_SQL)
         row = (await session.execute(CLAIM_SQL, {
             "worker_id": WORKER_ID,
-            "lease_seconds": max(settings.job_lease_seconds, settings.optimization_timeout_seconds + 120),
+            "lease_seconds": max(settings.job_lease_seconds, settings.optimization_timeout_seconds + 120, settings.ingestion_timeout_seconds + 600),
         })).mappings().first()
         await session.commit()
         return dict(row) if row else None
