@@ -1,0 +1,73 @@
+name: RouteCraft native CI
+
+on:
+  push:
+    branches: [main, "refactor/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  native-linux:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql+asyncpg://routecraft:routecraft_ci@localhost:5432/routecraft
+      JWT_SECRET_KEY: routecraft-ci-secret-key-change-before-production
+      CORS_ORIGINS: '["http://localhost:3000"]'
+      GRAPH_STORAGE_DIR: /tmp/routecraft-graphs
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: routecraft
+          POSTGRES_USER: routecraft
+          POSTGRES_PASSWORD: routecraft_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U routecraft -d routecraft"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure native build
+        run: cmake -S web/native -B build/native -DCMAKE_BUILD_TYPE=Release
+      - name: Build native engine and DSA tests
+        run: cmake --build build/native --config Release --parallel 2
+      - name: Run existing DSA tests
+        run: ctest --test-dir build/native --output-on-failure
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+          python -m pip install -r web/backend/requirements.txt
+          python -m pip install -e web/native/python -e web/ingestion
+      - name: Compile backend modules
+        run: python -m compileall -q web/backend/app
+      - name: Apply PostGIS database migrations
+        working-directory: web/backend
+        run: alembic upgrade head
+      - name: Test Python, ingestion, backend schemas and C++ integration
+        env:
+          ROUTECRAFT_NATIVE_LIBRARY: ${{ github.workspace }}/build/native/libroutecraft.so
+          PYTHONPATH: web/backend
+        run: pytest -q web/native/python/tests web/ingestion/tests web/backend/tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/frontend/package.json
+      - name: Install frontend dependencies
+        working-directory: web/frontend
+        run: npm install
+      - name: Type-check frontend
+        working-directory: web/frontend
+        run: npm run typecheck
+      - name: Build frontend
+        working-directory: web/frontend
+        run: npm run build
+      - name: Build backend and native Docker image
+        run: docker build -f web/backend/Dockerfile -t routecraft-backend:ci .

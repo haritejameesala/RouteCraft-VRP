@@ -1,0 +1,83 @@
+
+services:
+  # Optional local PostgreSQL + PostGIS.
+  # Start explicitly with: --profile local-db
+  postgres:
+    profiles: ["local-db"]
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: routecraft
+      POSTGRES_USER: routecraft
+      POSTGRES_PASSWORD: routecraft_local_only
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 1g
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U routecraft -d routecraft"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ../..
+      dockerfile: web/backend/Dockerfile
+    command: ["api"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft}
+      DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-}
+      DATABASE_POOL_SIZE: 3
+      DATABASE_MAX_OVERFLOW: 0
+      GRAPH_STORAGE_DIR: /data/graphs
+      ENVIRONMENT: development
+      JWT_SECRET_KEY: local-compose-change-this-secret-before-deploying
+      CORS_ORIGINS: '["http://localhost:3000"]'
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+    mem_limit: 512m
+    cpus: 1.0
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - graph_data:/data/graphs
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: web/backend/Dockerfile
+    command: ["worker"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://routecraft:routecraft_local_only@postgres:5432/routecraft}
+      DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-}
+      DATABASE_POOL_SIZE: 1
+      DATABASE_MAX_OVERFLOW: 0
+      GRAPH_STORAGE_DIR: /data/graphs
+      ENVIRONMENT: development
+      JWT_SECRET_KEY: local-compose-change-this-secret-before-deploying
+      JOB_POLL_MIN_SECONDS: 1
+      JOB_POLL_MAX_SECONDS: 10
+      JOB_LEASE_SECONDS: 900
+      JOB_MAX_ATTEMPTS: 2
+      OPTIMIZATION_TIMEOUT_SECONDS: 600
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    restart: unless-stopped
+    volumes:
+      - graph_data:/data/graphs
+
+volumes:
+  postgres_data:
+  graph_data:

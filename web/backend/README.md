@@ -1,0 +1,28 @@
+# RouteCraft API and workers
+
+FastAPI, PostgreSQL/PostGIS, a durable PostgreSQL job queue and the existing C++17 routing engine.
+
+## Local startup
+
+    docker compose -f web/backend/docker-compose.yml up --build
+    docker compose -f web/backend/docker-compose.yml exec api alembic upgrade head
+
+The API and worker are separate Compose services. The image exposes independent entrypoints: api, worker, and combined (for a single-host demo only).
+
+## Queue contract
+
+The API inserts an optimization row and a queue_jobs row in the same transaction. The worker claims only optimize jobs using FOR UPDATE SKIP LOCKED. It applies a lease longer than the configured solver timeout, recovers expired leases, and retries at most twice by default. Empty-queue polling backs off from one to ten seconds.
+
+The schema reserves ingest, but the demo worker intentionally does not claim ingestion jobs. Online ingestion is disabled until the fixed Trichy graph is installed; a missing graph returns an explicit error rather than leaving an unserviceable job queued.
+
+## Solver isolation
+
+The worker materializes and checksum-verifies the graph, then launches app.solver_process as a child process. The native C++ library is loaded inside that child, so the operating system reclaims its address space on exit.
+
+## 512 MiB benchmark
+
+    GRAPH_FILE=/path/to/trichy.npz PAYLOAD_FILE=/path/to/optimization.json bash web/backend/scripts/benchmark-512m.sh
+
+This constrains and measures the solver container. Also measure combined API, worker and child-process RSS on the actual host. Do not select Render Free if the combined peak leaves less than 75–100 MiB of headroom.
+
+Use Neon PostgreSQL/PostGIS with a small connection pool. Run Alembic migrations before serving traffic. Keep optimization concurrency at one until the real Trichy graph has passed the memory benchmark.

@@ -65,6 +65,7 @@ struct RoadNode {
 // Result of routing between two locations, including its graph path and metrics.
 struct Leg {
     dsa::Array<std::shared_ptr<RoadNode>> path;
+    bool road_path_found = false;
     double km = 0.0;                             // Total distance.
     double minutes = 0.0;                        // Total travel time.
     double cost = 0.0;                           // Total travel cost.

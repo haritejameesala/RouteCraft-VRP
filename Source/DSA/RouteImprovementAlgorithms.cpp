@@ -37,6 +37,7 @@ void RouteOptimizer::clearCache() {
 // Switches between graph routing and straight-line fallback measurements.
 void RouteOptimizer::setRoadNetworkLoaded(bool loaded) {
     roadNetworkLoaded = loaded;
+    roadGridDirty = true;
     clearCache();
 }
 
