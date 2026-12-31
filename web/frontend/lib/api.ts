@@ -2,12 +2,6 @@ import type { Depot, Location, OptimizationResult } from "@/lib/types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
-function authHeaders(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  const token = window.sessionStorage.getItem("routecraft_access_token");
-  return token ? { Authorization: "Bearer " + token } : {};
-}
-
 function jobHeaders(jobId: string): Record<string, string> {
   if (typeof window === "undefined") return {};
   const token = window.sessionStorage.getItem("routecraft_job_" + jobId);
@@ -17,7 +11,6 @@ function jobHeaders(jobId: string): Record<string, string> {
 async function request<T>(path: string, init?: RequestInit, extraHeaders?: Record<string, string>): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  for (const [name, value] of Object.entries(authHeaders())) headers.set(name, value);
   for (const [name, value] of Object.entries(extraHeaders ?? {})) headers.set(name, value);
   const response = await fetch(API_BASE + path, { ...init, headers, cache: "no-store" });
   if (!response.ok) {
@@ -94,7 +87,7 @@ export function getOptimization(jobId: string) {
 
 export async function exportOptimization(jobId: string): Promise<Blob> {
   const response = await fetch(API_BASE + "/optimizations/" + jobId + "/export", {
-    headers: { ...authHeaders(), ...jobHeaders(jobId) },
+    headers: jobHeaders(jobId),
     cache: "no-store"
   });
   if (!response.ok) {
