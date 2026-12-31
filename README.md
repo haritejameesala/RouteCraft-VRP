@@ -5,7 +5,7 @@
 **Course:** CSLR31 — Data Structures Laboratory
 
 **Desktop implementation:** Java, C++17, and JNI  
-**Web implementation:** Next.js, TypeScript, FastAPI, PostgreSQL/PostGIS, Redis, and C++17
+**Web implementation:** Next.js, TypeScript, FastAPI, PostgreSQL/PostGIS, and C++17
 
 RouteCraft is a multi-depot vehicle-routing system for capacity-constrained
 delivery planning. It supports depot-specific fleet availability, customer
@@ -21,7 +21,7 @@ and adds automatic geographical road-data ingestion.
 The web application is implemented under [web/](web/README.md). It includes:
 
 - A Next.js interactive map and route-planning workspace.
-- FastAPI endpoints, user authentication and asynchronous optimization jobs.
+- FastAPI endpoints, user authentication and PostgreSQL-backed optimization jobs.
 - Automatic selection and ingestion of Geofabrik regional OSM PBF extracts.
 - Versioned directed road graphs, PostGIS coverage metadata and optional
   S3-compatible artifact storage.
